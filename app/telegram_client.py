@@ -1,0 +1,198 @@
+"""A small Telegram Bot API client (only what this app needs).
+
+- Files are streamed from disk (never loaded whole into RAM).
+- The bot token is part of every URL, so every error text is scrubbed before anyone can see or log it.
+- Transient problems (no internet, 5xx, "too many requests") are retried; a wrong token or chat is reported at once.
+"""
+from __future__ import annotations
+
+import time
+import uuid
+from pathlib import Path
+from typing import Callable, Optional
+
+import requests
+
+from config import DEFAULT_API_BASE
+
+Progress = Optional[Callable[[int, int], None]]  # (bytes sent, total bytes)
+
+
+class TelegramError(Exception):
+    def __init__(self, message: str, *, fatal: bool = False, retry_after: Optional[float] = None, code: Optional[int] = None):
+        super().__init__(message)
+        self.fatal = fatal
+        self.retry_after = retry_after
+        self.code = code
+
+
+class MultipartStream:
+    """multipart/form-data body that reads the file in pieces. requests sees __len__ and sets Content-Length."""
+
+    def __init__(self, fields: dict[str, str], file_field: str, path: Path, filename: str, progress: Progress = None):
+        self.boundary = uuid.uuid4().hex
+        self.path = Path(path)
+        self.total_file = self.path.stat().st_size
+        self.progress = progress
+        head = b""
+        for key, value in fields.items():
+            head += (
+                f"--{self.boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n"
+            ).encode("utf-8")
+        safe_name = filename.replace('"', "_").replace("\r", "_").replace("\n", "_")
+        head += (
+            f"--{self.boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; filename=\"{safe_name}\"\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n"
+        ).encode("utf-8")
+        self._head = head
+        self._tail = f"\r\n--{self.boundary}--\r\n".encode("utf-8")
+        self._len = len(self._head) + self.total_file + len(self._tail)
+        self._pos = 0  # position in the whole body
+        self._file = open(self.path, "rb")
+
+    @property
+    def content_type(self) -> str:
+        return f"multipart/form-data; boundary={self.boundary}"
+
+    def __len__(self) -> int:
+        return self._len
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            size = self._len - self._pos
+        out = b""
+        while size > 0 and self._pos < self._len:
+            if self._pos < len(self._head):
+                chunk = self._head[self._pos:self._pos + size]
+            elif self._pos < len(self._head) + self.total_file:
+                chunk = self._file.read(min(size, 1024 * 256))
+                if not chunk:  # the file got shorter while we read it
+                    raise TelegramError("Το αρχείο άλλαξε ενώ στελνόταν. Ξαναδοκίμασε.")
+            else:
+                offset = self._pos - len(self._head) - self.total_file
+                chunk = self._tail[offset:offset + size]
+            out += chunk
+            self._pos += len(chunk)
+            size -= len(chunk)
+            if self.progress:
+                self.progress(min(max(self._pos - len(self._head), 0), self.total_file), self.total_file)
+        return out
+
+    def close(self) -> None:
+        self._file.close()
+
+
+class Telegram:
+    def __init__(self, token: str, chat_id: str, api_base: str = DEFAULT_API_BASE, *, sleep: Callable[[float], None] = time.sleep,
+                 timeout: tuple[float, float] = (15, 300)):
+        self._token = token
+        self.chat_id = str(chat_id)
+        self.api_base = (api_base or DEFAULT_API_BASE).rstrip("/")
+        self._sleep = sleep
+        self._timeout = timeout
+
+    # ---------- helpers ----------
+    def scrub(self, text: object) -> str:
+        out = str(text)
+        if self._token:
+            out = out.replace(self._token, "***")
+            out = out.replace(self._token.split(":")[0] + ":", "***:")
+        return out
+
+    def _url(self, method: str) -> str:
+        return f"{self.api_base}/bot{self._token}/{method}"
+
+    def _interpret(self, response: requests.Response) -> dict:
+        try:
+            data = response.json()
+        except ValueError:
+            data = {}
+        if response.status_code == 200 and data.get("ok"):
+            return data
+        description = str(data.get("description") or response.reason or "άγνωστο σφάλμα")
+        params = data.get("parameters") or {}
+        code = response.status_code
+        retry_after = params.get("retry_after")
+        if code == 401:
+            raise TelegramError("Το token δεν είναι σωστό (Unauthorized). Ξαναγράψε το από το @BotFather.", fatal=True, code=code)
+        if code == 400 and "chat not found" in description.lower():
+            raise TelegramError("Δεν βρέθηκε αυτό το chat. Στείλε πρώτα ένα μήνυμα στο bot και πάτα «Εντοπισμός chat».", fatal=True, code=code)
+        if code == 403:
+            raise TelegramError(f"Το bot δεν έχει δικαίωμα να γράψει εκεί ({description}). Άνοιξε το bot στο Telegram και πάτα Start.", fatal=True, code=code)
+        if code == 429:
+            raise TelegramError("Το Telegram ζητά να περιμένουμε (πολλά αιτήματα).", retry_after=float(retry_after or 5), code=code)
+        if code == 409:
+            raise TelegramError("Κάτι άλλο διαβάζει ήδη τα μηνύματα του bot (409). Απενεργοποίησε προσωρινά «Δέχεται εντολές» και ξαναδοκίμασε.", fatal=True, code=code)
+        if code == 413:
+            raise TelegramError("Το Telegram απέρριψε το αρχείο: είναι πολύ μεγάλο.", fatal=True, code=code)
+        if code >= 500:
+            raise TelegramError(f"Πρόβλημα στο Telegram ({code}).", code=code)
+        raise TelegramError(f"Σφάλμα Telegram {code}: {description}", fatal=code in (400, 404), code=code)
+
+    def _network_error(self, error: Exception) -> TelegramError:
+        if isinstance(error, requests.exceptions.Timeout):
+            return TelegramError("Λήξη χρόνου: το Telegram δεν απάντησε.")
+        return TelegramError(f"Δεν υπάρχει σύνδεση με το Telegram ({self.scrub(type(error).__name__)}). Έλεγξε το internet.")
+
+    # ---------- calls ----------
+    def call(self, method: str, params: Optional[dict] = None, timeout: Optional[tuple[float, float]] = None, attempts: int = 3) -> dict:
+        last: Optional[TelegramError] = None
+        for attempt in range(attempts):
+            try:
+                response = requests.post(self._url(method), json=params or {}, timeout=timeout or self._timeout)
+                return self._interpret(response)
+            except requests.exceptions.RequestException as error:
+                last = self._network_error(error)
+            except TelegramError as error:
+                if error.fatal:
+                    raise
+                last = error
+            if attempt < attempts - 1:
+                self._sleep(min(last.retry_after or 2 * (attempt + 1), 60))
+        assert last is not None
+        raise last
+
+    def get_me(self) -> dict:
+        return self.call("getMe")["result"]
+
+    def send_message(self, text: str) -> None:
+        self.call("sendMessage", {"chat_id": self.chat_id, "text": text[:4000]})
+
+    def get_updates(self, offset: Optional[int] = None, timeout: int = 0) -> list[dict]:
+        params: dict = {"timeout": timeout, "allowed_updates": ["message"]}
+        if offset is not None:
+            params["offset"] = offset
+        data = self.call("getUpdates", params, timeout=(15, timeout + 20), attempts=1)
+        return data.get("result", [])
+
+    def discover_chats(self) -> list[dict]:
+        """Chats that wrote to the bot recently. This is how you find your Chat ID without any other tool."""
+        seen: dict[int, dict] = {}
+        for update in self.get_updates(timeout=0):
+            chat = (update.get("message") or {}).get("chat")
+            if chat and chat.get("id") is not None:
+                name = chat.get("title") or " ".join(x for x in (chat.get("first_name"), chat.get("last_name")) if x) or chat.get("username") or str(chat["id"])
+                seen[chat["id"]] = {"id": chat["id"], "name": name, "type": chat.get("type", "")}
+        return list(seen.values())
+
+    def send_document(self, path: Path, caption: str = "", filename: Optional[str] = None, progress: Progress = None, attempts: int = 4) -> dict:
+        path = Path(path)
+        last: Optional[TelegramError] = None
+        for attempt in range(attempts):
+            stream = MultipartStream({"chat_id": self.chat_id, "caption": caption[:1000]}, "document", path, filename or path.name, progress)
+            try:
+                response = requests.post(
+                    self._url("sendDocument"), data=stream, headers={"Content-Type": stream.content_type}, timeout=self._timeout)
+                return self._interpret(response)["result"]
+            except requests.exceptions.RequestException as error:
+                last = self._network_error(error)
+            except TelegramError as error:
+                if error.fatal:
+                    raise
+                last = error
+            finally:
+                stream.close()
+            if attempt < attempts - 1:
+                self._sleep(min(last.retry_after or 3 * (attempt + 1), 60))
+        assert last is not None
+        raise last

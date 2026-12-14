@@ -1,0 +1,252 @@
+<p align="center">
+  <img src="docs/images/logo.png" width="112" alt="Backup Drop logo">
+</p>
+
+<h1 align="center">Backup Drop</h1>
+
+<p align="center">
+  A small desktop app that sends files and folders to your own Telegram bot.<br>
+  Drop something on the window, or point it at a path and let it run on a schedule.
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.el.md">Ελληνικά</a>
+</p>
+
+<p align="center">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg">
+  <a href="https://github.com/NikosTzivas/backup-drop/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/NikosTzivas/backup-drop/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-blue.svg">
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg">
+</p>
+
+<p align="center">
+  <img src="docs/images/dashboard.png" alt="Backup Drop sending a folder to Telegram" width="860">
+</p>
+
+## Why
+
+Telegram gives every account a large, free, always-available place to put files, and bots can write into it
+without any server on your side. Backup Drop wraps that into an app you can actually live with: a drop target,
+a scheduler, and a chat you can send commands to from your phone.
+
+It is meant for personal files such as project folders, notes, configuration and exports.
+It is not a replacement for a proper backup system, see [Limitations](#limitations).
+
+## Features
+
+- **Drag and drop.** Drop files or folders on the window. Folders are zipped automatically.
+- **Large files.** Telegram bots can upload at most 50 MB per file, so bigger archives are cut into 49 MiB
+  parts (`name.zip.001`, `name.zip.002`, ...). The last part carries a `sha256` of the whole file.
+- **Scheduled backups.** Add a file or folder, choose an interval (or none), and it runs by itself.
+  With *only if changed* on, nothing is sent when nothing changed.
+- **Change notes.** Each upload says what is different from the previous one for the same source:
+  added, modified and removed files. If the list is too long for a caption, the rest follows as a message.
+- **Telegram commands.** Write `/backup`, `/backup <name>`, `/list` or `/status` to your bot.
+  Only the chat you configured is listened to.
+- **Join tab** (*Ένωση*). Put the downloaded parts back together. The app checks that no part is missing,
+  shows progress, and can compare the result with the `sha256` from the caption.
+- **Runs in the background.** Optional start at login, with a menu bar (macOS) or tray (Linux) icon.
+- **Local first.** The bot token is stored in a file only you can read and is never sent to the UI layer.
+  There is no account, no telemetry and no server component.
+
+<table>
+  <tr>
+    <td><img src="docs/images/schedules.png" alt="Automatic backups"></td>
+    <td><img src="docs/images/join.png" alt="Join tab"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Automatic backups</sub></td>
+    <td align="center"><sub>Joining downloaded parts</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/dashboard-dark.png" alt="Dark theme"></td>
+    <td><img src="docs/images/glass.png" alt="Glass theme"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Dark theme</sub></td>
+    <td align="center"><sub>Glass theme</sub></td>
+  </tr>
+</table>
+
+> The interface text is currently in Greek. Translating it is the most useful contribution right now,
+> see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+<details>
+<summary>Interface glossary</summary>
+
+| Greek | English |
+| --- | --- |
+| Επισκόπηση | Overview |
+| Αυτόματα | Automatic (scheduled backups) |
+| Ένωση | Join |
+| Ρυθμίσεις | Settings |
+| Backup όλων τώρα | Back up everything now |
+| Αρχεία… / Φάκελος… | Files… / Folder… |
+| Στείλε στο Telegram | Send to Telegram |
+| Εντοπισμός chat | Detect chat |
+| Αποθήκευση και δοκιμή | Save and test |
+| Μόνο αν άλλαξε | Only if changed |
+| Ένωση και αποθήκευση… | Join and save… |
+
+</details>
+
+## Requirements
+
+- Python 3.9 or newer
+- A Telegram bot token and your chat ID ([setup guide](docs/telegram-setup.md), about two minutes)
+- macOS, or a Debian based Linux such as Ubuntu or Linux Mint
+
+## Install
+
+### macOS
+
+```sh
+git clone https://github.com/YOUR_USERNAME/backup-drop.git
+cd backup-drop
+./scripts/build-mac.sh
+cp -R "dist/Backup Drop.app" /Applications/
+```
+
+The first build creates a virtual environment and installs `pywebview` and PyObjC, which takes a few minutes.
+The app launches the Python environment inside this folder, so keep the folder where it is.
+If you move it, run `./scripts/build-mac.sh` again.
+
+### Linux (Debian, Ubuntu, Linux Mint)
+
+```sh
+git clone https://github.com/YOUR_USERNAME/backup-drop.git
+cd backup-drop
+./scripts/install-linux.sh
+```
+
+The script installs GTK, WebKitGTK and an app indicator library with `apt`, copies the app to
+`~/.local/share/backup-drop-app`, and adds a launcher to the application menu.
+Run it again to update. `./scripts/install-linux.sh --uninstall` removes it.
+
+Linux support is newer than macOS support and has seen less use. Bug reports are welcome.
+
+### From source
+
+```sh
+./scripts/run.sh
+```
+
+This creates `.venv` on first use and starts the app from the terminal. On Linux, install the system packages
+listed in `scripts/install-linux.sh` first and create the environment with `--system-site-packages`.
+
+## First run
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and copy the token.
+2. Write any message to your new bot. Open **Settings** (*Ρυθμίσεις*), paste the token, press *Εντοπισμός chat* to fill in the chat ID, then *Αποθήκευση και δοκιμή* (save and test).
+3. A confirmation message arrives in Telegram. Drop a file on the window to try it.
+
+Details and troubleshooting: [docs/telegram-setup.md](docs/telegram-setup.md).
+
+## Using it
+
+**Manual.** Drop files or folders, or use the *Αρχεία…* and *Φάκελος…* buttons, then press *Στείλε στο Telegram*.
+With several items selected you can choose to send them as one zip.
+
+**Automatic.** In the *Αυτόματα* tab add a name, a path and an interval. Leave the interval empty to run
+only on command. A job that fails is retried after ten minutes. If the computer was asleep, an overdue job runs once on wake-up.
+
+**From your phone.** Write to the bot:
+
+| Command | Effect |
+| --- | --- |
+| `/backup` | Run every automatic backup now |
+| `/backup <name>` | Run one of them |
+| `/list` | List the configured backups |
+| `/status` | Show what is running |
+| `/help` | Show this list |
+
+Messages that were sent while the app was closed are ignored, so an old `/backup` never fires by surprise.
+
+**Restoring.** Download the file from Telegram. If it came in parts, open the **Ένωση** tab, load the
+parts (or the folder that holds them), paste the `sha256` from the last part's caption if you want a check, and save.
+The same thing from a shell: `cat name.zip.0* > name.zip`.
+
+## Where things are stored
+
+| | macOS | Linux |
+| --- | --- | --- |
+| Settings, history | `~/Library/Application Support/BackupDrop/` | `~/.local/share/BackupDrop/` |
+| Logs | `~/Library/Logs/BackupDrop/` | `~/.local/state/BackupDrop/logs/` |
+| Start at login | `~/Library/LaunchAgents/com.backupdrop.app.plist` | `~/.config/autostart/backup-drop.desktop` |
+
+`config.json` holds the bot token and is created with mode `600`.
+Temporary zip files live in the same data folder while an upload runs and are removed afterwards.
+
+## How it works
+
+```mermaid
+flowchart LR
+    W[Window<br/>HTML + JS] -->|pywebview bridge| A[Api]
+    A --> Q[Engine<br/>one job at a time]
+    S[Scheduler<br/>checks every 15 s] --> Q
+    C[Command listener<br/>Telegram long poll] --> Q
+    Q --> P[Packer<br/>zip, split, hash]
+    P --> T[(Telegram Bot API)]
+```
+
+A longer description, including threading and failure handling, is in [docs/architecture.md](docs/architecture.md).
+
+## Security and privacy
+
+- Your files go to Telegram. Cloud chats are encrypted in transit, but Telegram can read them.
+  **Backups are not encrypted by this app.** If that matters, encrypt first (for example with `age` or `gpg`) and drop the result.
+- Anyone with the bot token can write as the bot, and anyone in the configured chat can read what it sent.
+  Use a private chat and keep the token to yourself.
+- The local control routes used by the macOS launcher and by a second app start are bound to `127.0.0.1`
+  and need a random per-run token that is kept in a file readable only by you.
+- Commands are accepted only from the configured chat ID.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## Limitations
+
+- Not encrypted, see above.
+- A Telegram bot can upload 50 MB per file, which is why large archives are split. Very large backups become many messages.
+- Changes are detected from file size and modification time. The content is not read, so a file that changes without
+  touching either is missed.
+- The app has to be running for schedules and commands to work. It is not a system service.
+- Packaged builds are not signed or notarized. The macOS app is built locally and ad hoc signed.
+- Interface language: Greek only for now.
+
+## Development
+
+```sh
+python3 -m unittest discover -s tests      # unit and API tests, no network and no GUI
+ruff check app tests                       # lint
+python3 tests/ui_preview.py out/           # browser run of the UI with a mock backend, writes screenshots
+```
+
+The UI preview and the end to end test need `playwright` and a Chrome or Chromium binary
+(`CHROME_PATH` can point to it). Set `SCALE=2` for high resolution screenshots.
+
+Layout:
+
+```
+app/
+  main.py             window, JS bridge, local UI server
+  engine.py           job queue, captions, history, scheduler
+  packer.py           zip, split, join, change detection
+  telegram_client.py  Bot API client
+  commands.py         /backup, /list, /status
+  config.py           settings file
+  autostart.py        start at login (LaunchAgent / XDG autostart)
+  tray.py             menu bar and tray icon
+  ui/                 index.html, app.js, style.css, assets
+scripts/              build-mac.sh, install-linux.sh, run.sh
+tests/                unit tests, fake Telegram server, UI preview
+docs/                 architecture, setup guide, images
+```
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+## License
+
+[MIT](LICENSE)

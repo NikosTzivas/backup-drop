@@ -1,0 +1,168 @@
+"""The little icon in the menu bar / system tray (Open / Quit) and the Dock icon switch.
+macOS: NSStatusItem. Linux (Mint/Cinnamon, GNOME with extension, KDE...): an AppIndicator icon. Anything else: every call does nothing.
+
+While the window is hidden the app has no Dock icon (policy "accessory"), so the menu-bar icon is the way back in.
+AppKit must be touched from the main thread, so everything goes through call_on_main.
+"""
+from __future__ import annotations
+
+import logging
+import sys
+from pathlib import Path
+
+log = logging.getLogger("backupdrop")
+LINUX = sys.platform.startswith("linux")
+ICON_DIR = Path(__file__).resolve().parent / "ui" / "assets"  # holds logo.png → icon name "logo"
+
+
+def call_on_main(fn) -> None:
+    if LINUX:
+        try:
+            from gi.repository import GLib
+            GLib.idle_add(lambda: (fn(), False)[1])  # run once, on the GTK thread
+        except Exception:
+            try:
+                fn()
+            except Exception:
+                log.exception("main-thread call failed")
+        return
+    try:
+        from PyObjCTools import AppHelper
+        AppHelper.callAfter(fn)
+    except Exception:  # no PyObjC (not a Mac): just run it
+        try:
+            fn()
+        except Exception:
+            log.exception("main-thread call failed")
+
+
+DOCK_MANAGED = True  # False in applet mode: the applet owns the Dock icon, this process never shows one
+
+
+def set_dock_visible(visible: bool, activate: bool = False, force: bool = False) -> None:
+    if LINUX:
+        return  # no Dock on Linux
+    if not DOCK_MANAGED and not force:
+        if visible and activate:
+            activate_app()
+        return
+
+    def go():
+        try:
+            from AppKit import NSApplication
+            app = NSApplication.sharedApplication()
+            app.setActivationPolicy_(0 if visible else 1)  # 0 = regular (Dock + menu), 1 = accessory (menu-bar icon only)
+            if visible and activate:
+                app.activateIgnoringOtherApps_(True)
+        except Exception as error:
+            log.info("dock policy not changed: %s", error)
+    call_on_main(go)
+
+
+def activate_app() -> None:
+    if LINUX:
+        return
+
+    def go():
+        try:
+            from AppKit import NSApplication
+            NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        except Exception as error:
+            log.info("app not activated: %s", error)
+    call_on_main(go)
+
+
+class Tray:
+    def __init__(self, on_open, on_quit, on_power_off=None):
+        self._on_open, self._on_quit, self._on_power_off = on_open, on_quit, on_power_off
+        self._item = None
+        self._target = None
+
+    @property
+    def usable(self) -> bool:
+        """True when there really is an icon the user can click to get the window back. Without one, closing the window must quit."""
+        return self._item is not None
+
+    def _install_linux(self) -> None:
+        import gi
+        indicator_module = None
+        for name in ("AyatanaAppIndicator3", "AppIndicator3"):
+            try:
+                gi.require_version(name, "0.1")
+                import importlib
+                indicator_module = importlib.import_module(f"gi.repository.{name}")
+                break
+            except (ValueError, ImportError, AttributeError):
+                continue
+        if indicator_module is None:
+            raise RuntimeError("no AppIndicator library (install gir1.2-ayatanaappindicator3-0.1)")
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+        on_open, on_quit = self._on_open, self._on_quit
+        menu = Gtk.Menu()
+        for title, action in (("Άνοιγμα Backup Drop", on_open), (None, None), ("Έξοδος", on_quit)):
+            entry = Gtk.SeparatorMenuItem() if title is None else Gtk.MenuItem(label=title)
+            if action:
+                entry.connect("activate", lambda _w, fn=action: fn())
+            menu.append(entry)
+        menu.show_all()
+        indicator = indicator_module.Indicator.new_with_path(
+            "backup-drop", "logo", indicator_module.IndicatorCategory.APPLICATION_STATUS, str(ICON_DIR))
+        indicator.set_status(indicator_module.IndicatorStatus.ACTIVE)
+        indicator.set_title("Backup Drop")
+        indicator.set_menu(menu)
+        # left click: most desktops show the menu; Open is also the first entry
+        self._item, self._target = indicator, menu  # keep references or the icon disappears
+
+    def install(self) -> None:
+        """Main thread only (use call_on_main). Safe to call twice."""
+        if self._item is not None:
+            return
+        if LINUX:
+            try:
+                self._install_linux()
+            except Exception as error:
+                log.info("tray icon not installed: %s", error)
+            return
+        try:
+            from AppKit import NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength
+            from Foundation import NSObject
+            on_open, on_quit = self._on_open, self._on_quit
+
+            class BackupDropMenuTarget(NSObject):
+                def openWindow_(self, sender):
+                    on_open()
+
+                def quitApp_(self, sender):
+                    on_quit()
+
+            self._target = BackupDropMenuTarget.alloc().init()
+            item = NSStatusBar.systemStatusBar().statusItemWithLength_(NSVariableStatusItemLength)
+            button = item.button()
+            image = None
+            try:
+                image = NSImage.imageWithSystemSymbolName_accessibilityDescription_("arrow.down.circle", "Backup Drop")
+            except Exception:
+                image = None
+            if image is not None:
+                image.setTemplate_(True)
+                button.setImage_(image)
+            else:
+                button.setTitle_("BD")
+            menu = NSMenu.alloc().init()
+            for title, action in (("Άνοιγμα Backup Drop", "openWindow:"), (None, None), ("Έξοδος", "quitApp:")):
+                if title is None:
+                    menu.addItem_(NSMenuItem.separatorItem())
+                    continue
+                entry = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
+                entry.setTarget_(self._target)
+                menu.addItem_(entry)
+            item.setMenu_(menu)
+            self._item = item  # keep a reference or macOS removes the icon
+            if self._on_power_off:
+                # Logout/shutdown must never be blocked by "hide instead of close", or macOS shows "Backup Drop interrupted shutdown".
+                from AppKit import NSWorkspace
+                self._observer = NSWorkspace.sharedWorkspace().notificationCenter().addObserverForName_object_queue_usingBlock_(
+                    "NSWorkspaceWillPowerOffNotification", None, None, lambda note: self._on_power_off())
+        except Exception as error:
+            log.info("menu-bar icon not installed: %s", error)

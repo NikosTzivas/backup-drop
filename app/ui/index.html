@@ -1,0 +1,270 @@
+<!doctype html>
+<!--backup-drop-ui-->
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<title>Backup Drop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("bdrop-theme")==="dark"?"dark":"light"}catch(e){document.documentElement.dataset.theme="light"}
+try{document.documentElement.dataset.glass=localStorage.getItem("bdrop-glass")==="1"?"on":"off"}catch(e){document.documentElement.dataset.glass="off"}</script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.500 1.500h-10a1.500 1.500 0 0 1-1.500-1.500v-14a1.500 1.500 0 0 1 1.500-1.500z"/><path d="M13.500 3.500V8H18"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="5" y="5.5" width="14" height="10" rx="1.5"/><path d="M2.5 19h19"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M7 17L17 7"/><path d="M9 7h8v8"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3.500v11"/><path d="M7.500 10.500l4.500 4.500 4.500-4.500"/><path d="M4.500 14.500v2.500a2.500 2.500 0 0 0 2.500 2.500h10a2.500 2.500 0 0 0 2.500-2.500v-2.500"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.500 7h15"/><path d="M9.500 7V4.500h5V7"/><path d="M6.500 7l.8 12a1.500 1.500 0 0 0 1.500 1.400h6.400a1.500 1.500 0 0 0 1.500-1.400l.8-12"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.500 19.500l1-4 10-10 3 3-10 10z"/><path d="M13.500 7.500l3 3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 4v9"/><path d="M8.500 9.500L12 13l3.500-3.500"/><path d="M5 14v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z"/></symbol>
+  <symbol id="i-glass" viewBox="0 0 24 24"><path d="M12 3.500c3.600 4.200 6 7.200 6 10.300a6 6 0 0 1-12 0c0-3.100 2.400-6.100 6-10.300z"/><path d="M9 14.500a3 3 0 0 0 3 3"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2.200M12 19.300v2.200M2.500 12h2.200M19.300 12h2.200M5.300 5.300l1.600 1.600M17.100 17.100l1.600 1.600M18.700 5.300l-1.600 1.600M6.900 17.100l-1.600 1.600"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <div class="logo" id="logo">
+        <img src="assets/logo.png" alt="" id="logoImg">
+        <svg class="i fallback" id="logoFallback"><use href="#i-logo"/></svg>
+      </div>
+      <div>
+        <h1>Backup Drop</h1>
+        <div class="sub"><span id="headMark" class="mark off"></span><span id="headline" class="headline">Φόρτωση…</span><span id="runChip" class="chip"></span></div>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btnTheme" class="btn icon" title="Φωτεινό / σκούρο θέμα" aria-label="Εναλλαγή θέματος"><svg class="i moon"><use href="#i-moon"/></svg><svg class="i sun"><use href="#i-sun"/></svg></button>
+      <button id="btnGlass" class="btn icon" title="Liquid Glass: colours and movement" aria-label="Liquid Glass menu" aria-haspopup="true" aria-expanded="false" aria-pressed="false"><svg class="i"><use href="#i-glass"/></svg></button>
+      <button id="btnRunAll" class="btn primary" title="Τρέχει όλα τα αυτόματα backups τώρα"><svg class="i"><use href="#i-play"/></svg><span class="lbl">Backup όλων τώρα</span></button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="dash" role="tab">Επισκόπηση</button>
+    <button class="tab" data-tab="jobs" role="tab">Αυτόματα</button>
+    <button class="tab" data-tab="join" role="tab">Ένωση</button>
+    <button class="tab" data-tab="settings" role="tab">Ρυθμίσεις</button>
+    <button class="tab" data-tab="log" role="tab">Log</button>
+  </nav>
+
+  <main>
+    <!-- ================= Επισκόπηση ================= -->
+    <section id="dash" class="pane active">
+      <div class="placement off" id="placement">
+        <div class="nodes">
+          <div class="pnode" id="nodeMac"><svg class="i"><use href="#i-laptop"/></svg>Mac</div>
+          <div class="wire" id="placeWire"></div>
+          <div class="pnode" id="nodeTg"><svg class="i"><use href="#i-send"/></svg>Telegram</div>
+        </div>
+        <div class="place-text"><b id="placeText">…</b><span id="placeSub"></span></div>
+        <button id="btnGoSettings" class="btn small push" hidden>Ρύθμιση</button>
+      </div>
+
+      <div class="cols">
+        <section class="card">
+          <div class="card-h"><div><h2>Αρχεία για backup</h2><p class="hint">Οι φάκελοι γίνονται zip αυτόματα</p></div><span id="stagedChip" class="chip"></span></div>
+          <div id="dropzone" class="dropzone">
+            <svg class="i dz-ico"><use href="#i-drop"/></svg>
+            <b>Σύρε εδώ αρχεία ή φακέλους</b>
+            <span>Μετά επιλέγεις να σταλούν στο Telegram</span>
+            <div class="dz-actions">
+              <button id="btnPickFiles" class="btn small"><svg class="i"><use href="#i-file"/></svg>Αρχεία…</button>
+              <button id="btnPickFolder" class="btn small"><svg class="i"><use href="#i-folder"/></svg>Φάκελος…</button>
+            </div>
+          </div>
+          <ul id="items" class="items"></ul>
+          <div class="card-f" id="stagedFoot" hidden>
+            <label class="check" title="Αν επιλέξεις πολλά στοιχεία, στέλνεται ένα μόνο zip"><input type="checkbox" id="zipTogether"> Ένα zip για όλα</label>
+            <span class="push"></span>
+            <button id="btnClear" class="btn small">Καθαρισμός</button>
+            <button id="btnSend" class="btn small primary"><svg class="i"><use href="#i-send"/></svg><span class="lbl">Στείλε στο Telegram</span></button>
+          </div>
+        </section>
+
+        <section class="card" id="activity">
+          <div class="card-h">
+            <div><h2 id="actTitle">Δραστηριότητα</h2><p class="hint" id="actDesc">Καμία ενέργεια αυτή τη στιγμή.</p></div>
+            <span id="actTimer" class="chip"></span>
+          </div>
+          <div class="bar" id="actBar" hidden><i id="actFill"></i></div>
+          <div id="actResult" class="result" hidden></div>
+          <ol id="actSteps" class="timeline no-time"></ol>
+          <p class="empty" id="actEmpty">Σύρε κάτι στο παράθυρο ή πάτα «Backup όλων τώρα» και εδώ θα βλέπεις κάθε βήμα.</p>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-h"><div><h2>Ιστορικό</h2><p class="hint">Τα τελευταία backups</p></div></div>
+        <ul id="histList" class="hist"></ul>
+        <p class="empty" id="histEmpty">Δεν έχει γίνει backup ακόμα.</p>
+      </section>
+    </section>
+
+    <!-- ================= Αυτόματα ================= -->
+    <section id="jobs" class="pane">
+      <div class="cols">
+        <section class="card">
+          <div class="card-h"><div><h2>Αυτόματα backups</h2><p class="hint">Ένα path, ένα διάστημα. Το app πρέπει να είναι ανοιχτό.</p></div><span id="jobsChip" class="chip"></span></div>
+          <ul id="jobList" class="jobs"></ul>
+          <p class="empty" id="jobsEmpty">Δεν έχεις φτιάξει ακόμα. Συμπλήρωσε τη φόρμα δεξιά.</p>
+        </section>
+
+        <div>
+          <section class="card" id="jobForm">
+            <div class="card-h"><div><h2 id="formTitle">Νέο backup</h2><p class="hint">Αρχείο ή φάκελος που στέλνεται κάθε τόσο</p></div></div>
+            <div class="field"><label for="fName">Όνομα</label><input id="fName" class="input" maxlength="60" placeholder="π.χ. Project"></div>
+            <div class="field"><label for="fPath">Path</label>
+              <div class="row">
+                <input id="fPath" class="input mono" placeholder="/Users/εσύ/Documents/project" spellcheck="false" autocomplete="off">
+                <button id="fPickFolder" class="btn small" title="Επιλογή φακέλου"><svg class="i"><use href="#i-folder"/></svg></button>
+                <button id="fPickFile" class="btn small" title="Επιλογή αρχείου"><svg class="i"><use href="#i-file"/></svg></button>
+              </div>
+            </div>
+            <div class="field"><label for="fEvery">Κάθε πόσο</label>
+              <div class="row">
+                <select id="fEvery" class="input">
+                  <option value="">Μόνο με εντολή</option>
+                  <option value="5">5 λεπτά</option>
+                  <option value="15">15 λεπτά</option>
+                  <option value="30">30 λεπτά</option>
+                  <option value="60" selected>1 ώρα</option>
+                  <option value="180">3 ώρες</option>
+                  <option value="360">6 ώρες</option>
+                  <option value="720">12 ώρες</option>
+                  <option value="1440">1 μέρα</option>
+                  <option value="10080">1 εβδομάδα</option>
+                  <option value="custom">Άλλο…</option>
+                </select>
+                <input id="fCustom" class="input" type="number" min="1" placeholder="λεπτά" hidden style="max-width:110px">
+              </div>
+            </div>
+            <label class="check"><input type="checkbox" id="fChanged" checked> Στείλε μόνο αν άλλαξε κάτι</label>
+            <p class="note">Αν δεν άλλαξε τίποτα από το τελευταίο backup, δεν στέλνεται ξανά το ίδιο. Με διάστημα, το πρώτο backup γίνεται μόλις πατήσεις «Προσθήκη» και μετά ακολουθεί το πρόγραμμα.</p>
+            <p class="form-msg" id="formMsg"></p>
+            <div class="card-f">
+              <button id="fCancel" class="btn small" hidden>Άκυρο</button>
+              <span class="push"></span>
+              <button id="fSave" class="btn small primary"><svg class="i"><use href="#i-play"/></svg><span class="lbl">Προσθήκη</span></button>
+            </div>
+          </section>
+
+  
+        <section class="card">
+          <div class="card-h"><div><h2>Σχετικά</h2><p class="hint" id="aboutLine">Backup Drop · MIT License</p></div></div>
+        </section>
+
+        <section class="card help">
+            <div class="card-h"><div><h2>Εντολές από το Telegram</h2><p class="hint">Γράψε στο bot σου, από το chat που έχεις ορίσει</p></div><span id="cmdChip" class="chip"></span></div>
+            <ol class="howto">
+              <li><div><b><code>/backup</code></b><span>Όλα τα αυτόματα backups τώρα.</span></div></li>
+              <li><div><b><code>/backup Όνομα</code></b><span>Ένα συγκεκριμένο. Δουλεύει και για όσα έχουν «Μόνο με εντολή».</span></div></li>
+              <li><div><b><code>/list</code> · <code>/status</code></b><span>Λίστα και τι τρέχει τώρα.</span></div></li>
+            </ol>
+            <p class="note" id="cmdNote"></p>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Ρυθμίσεις ================= -->
+    <!-- ================= Ένωση κομματιών ================= -->
+    <section id="join" class="pane">
+      <section class="card">
+        <div class="card-h"><div><h2>Ένωση κομματιών</h2><p class="hint">Για backup που στάλθηκε σε μέρη (.001, .002, …). Κατέβασε τα όλα από το Telegram σε έναν φάκελο και φόρτωσέ τα εδώ.</p></div><span id="joinChip" class="chip"></span></div>
+        <div id="joinDrop" class="dropzone">
+          <svg class="i dz-ico"><use href="#i-drop"/></svg>
+          <b>Σύρε εδώ τα κομμάτια ή τον φάκελο που τα έχει</b>
+          <span>Αναγνωρίζω μόνο αρχεία που τελειώνουν σε .001, .002, …</span>
+          <div class="dz-actions">
+            <button id="btnJoinFiles" class="btn small"><svg class="i"><use href="#i-file"/></svg>Κομμάτια…</button>
+            <button id="btnJoinFolder" class="btn small"><svg class="i"><use href="#i-folder"/></svg>Φάκελος…</button>
+          </div>
+        </div>
+        <ul id="joinGroups" class="items"></ul>
+        <p class="empty" id="joinEmpty">Δεν έχεις φορτώσει κομμάτια ακόμα.</p>
+        <div class="field" id="joinShaField" hidden style="margin-top:12px">
+          <label for="joinSha">sha256 (προαιρετικό)</label>
+          <input id="joinSha" class="input mono" placeholder="Επικόλλησε το sha256 από το σχόλιο του τελευταίου μέρους" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="bar" id="joinBar" hidden><i id="joinFill"></i></div>
+        <div id="joinResult" class="result" hidden></div>
+        <p class="form-msg" id="joinMsg"></p>
+        <div class="card-f" id="joinFoot" hidden>
+          <button id="btnJoinClear" class="btn small">Καθαρισμός</button>
+          <span class="push"></span>
+          <button id="btnJoinGo" class="btn small primary"><svg class="i"><use href="#i-send"/></svg><span class="lbl">Ένωση και αποθήκευση…</span></button>
+        </div>
+      </section>
+    </section>
+
+    <section id="settings" class="pane">
+      <div class="cols">
+        <section class="card">
+          <div class="card-h"><div><h2>Σύνδεση Telegram</h2><p class="hint">Bot token και chat που θα λαμβάνει τα αρχεία</p></div><span id="tgChip" class="chip"></span></div>
+          <div class="field"><label for="sToken">Bot token</label><input id="sToken" class="input mono" type="password" placeholder="123456789:AAH…" spellcheck="false" autocomplete="off"></div>
+          <div class="field"><label for="sChat">Chat ID</label>
+            <div class="row">
+              <input id="sChat" class="input mono" placeholder="π.χ. 123456789" spellcheck="false" autocomplete="off">
+              <button id="sFind" class="btn small"><svg class="i"><use href="#i-search"/></svg>Εντοπισμός chat</button>
+            </div>
+            <div id="chatChoices" class="gm-chips" style="margin-top:6px"></div>
+          </div>
+          <label class="check"><input type="checkbox" id="sCommands" checked> Δέχεται εντολές από το Telegram</label>
+          <p class="form-msg" id="setMsg"></p>
+          <div class="card-f">
+            <span class="push"></span>
+            <button id="sSave" class="btn small primary"><svg class="i"><use href="#i-send"/></svg><span class="lbl">Αποθήκευση και δοκιμή</span></button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-h"><div><h2>Εκκίνηση</h2><p class="hint">Να δουλεύει μόνο του στο background</p></div></div>
+          <label class="check"><input type="checkbox" id="aLogin"> <span id="aLoginTxt">Εκκίνηση με το Mac (χωρίς παράθυρο)</span></label>
+          <label class="check"><input type="checkbox" id="aKeep"> Το κλείσιμο του παραθύρου το αφήνει στο background</label>
+          <p class="hint" id="aHint">Στο background το app έχει εικονίδιο στη menu bar (πάνω δεξιά). Από εκεί το ανοίγεις ξανά ή βγαίνεις τελείως με «Έξοδος». Τα αυτόματα backup και οι εντολές Telegram συνεχίζουν να δουλεύουν.</p>
+          <p class="form-msg" id="appMsg"></p>
+        </section>
+
+        <section class="card help">
+          <div class="card-h"><div><h2>Πώς το συνδέεις</h2><p class="hint">Μία φορά, 2 λεπτά</p></div></div>
+          <ol class="howto">
+            <li><div><b>Φτιάξε bot</b><span>Στο Telegram άνοιξε το <code>@BotFather</code>, γράψε <code>/newbot</code> και ακολούθησε τα βήματα. Θα σου δώσει το token.</span></div></li>
+            <li><div><b>Στείλε ένα μήνυμα στο bot</b><span>Βρες το bot σου στο Telegram και γράψε του «hi». Χωρίς αυτό δεν μπορεί να σου γράψει.</span></div></li>
+            <li><div><b>Βάλε το token εδώ</b><span>Επικόλλησέ το και πάτα «Εντοπισμός chat». Το Chat ID συμπληρώνεται μόνο του.</span></div></li>
+            <li><div><b>Αποθήκευση και δοκιμή</b><span>Θα λάβεις στο Telegram ένα μήνυμα επιβεβαίωσης.</span></div></li>
+          </ol>
+          <details><summary>Όρια του Telegram</summary>
+            <p>Ένα bot στέλνει έως 50 MB ανά αρχείο. Ό,τι είναι μεγαλύτερο σπάει αυτόματα σε μέρη (<code>αρχείο.001</code>, <code>.002</code>…) και στο πρώτο μήνυμα γράφει την εντολή για να τα ενώσεις ξανά.</p></details>
+          <details><summary>Πού κρατιέται το token;</summary>
+            <p>Σε ένα αρχείο ρυθμίσεων που διαβάζεται μόνο από τον λογαριασμό σου (δικαιώματα 600). Δεν εμφανίζεται ποτέ ξανά στο παράθυρο ούτε στο log.</p></details>
+        </section>
+      </div>
+    </section>
+
+    <!-- ================= Log ================= -->
+    <section id="log" class="pane">
+      <div class="card">
+        <div class="logbar"><h2>Log</h2><button id="btnLogs" class="btn small"><svg class="i"><use href="#i-folder"/></svg>Άνοιγμα φακέλου</button></div>
+        <pre id="logBox"></pre>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true">
+    <h3 id="modalTitle"></h3>
+    <ul id="modalList" class="kv"></ul>
+    <div class="modal-actions"><button id="modalCancel" class="btn small">Άκυρο</button><button id="modalOk" class="btn small primary">OK</button></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
