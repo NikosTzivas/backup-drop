@@ -33,7 +33,7 @@
 
 ## Εγκατάσταση
 
-Χρειάζεσαι Python 3.9+ και ένα Telegram bot ([οδηγός](docs/telegram-setup.md), δύο λεπτά).
+Χρειάζεσαι Python 3.10+ και ένα Telegram bot ([οδηγός](docs/telegram-setup.md), δύο λεπτά).
 
 ### macOS
 

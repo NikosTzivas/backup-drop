@@ -16,7 +16,7 @@
 <p align="center">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg">
   <a href="https://github.com/NikosTzivas/backup-drop/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/NikosTzivas/backup-drop/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-blue.svg">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg">
 </p>
 
@@ -93,7 +93,7 @@ It is not a replacement for a proper backup system, see [Limitations](#limitatio
 
 ## Requirements
 
-- Python 3.9 or newer
+- Python 3.10 or newer
 - A Telegram bot token and your chat ID ([setup guide](docs/telegram-setup.md), about two minutes)
 - macOS, or a Debian based Linux such as Ubuntu or Linux Mint
 

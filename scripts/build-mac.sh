@@ -18,8 +18,8 @@ for candidate in /opt/homebrew/bin/python3 /usr/local/bin/python3 python3; do
   if command -v "$candidate" >/dev/null 2>&1; then PY="$(command -v "$candidate")"; break; fi
 done
 if [[ -z "$PY" ]]; then echo "Python 3 was not found. Install it with:  brew install python" >&2; exit 2; fi
-if ! "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'; then
-  echo "Python 3.9 or newer is needed ($PY is older). Install a newer one with:  brew install python" >&2; exit 2
+if ! "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
+  echo "Python 3.10 or newer is needed ($PY is older). Install a newer one with:  brew install python" >&2; exit 2
 fi
 if [[ ! -x "$ROOT/.venv/bin/python" ]]; then
   echo "Creating the Python environment (first time only, a few minutes: it installs pywebview and PyObjC)..."
