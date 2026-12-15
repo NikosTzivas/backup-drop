@@ -102,7 +102,7 @@ It is not a replacement for a proper backup system, see [Limitations](#limitatio
 ### macOS
 
 ```sh
-git clone https://github.com/YOUR_USERNAME/backup-drop.git
+git clone https://github.com/NikosTzivas/backup-drop.git
 cd backup-drop
 ./scripts/build-mac.sh
 cp -R "dist/Backup Drop.app" /Applications/
@@ -115,7 +115,7 @@ If you move it, run `./scripts/build-mac.sh` again.
 ### Linux (Debian, Ubuntu, Linux Mint)
 
 ```sh
-git clone https://github.com/YOUR_USERNAME/backup-drop.git
+git clone https://github.com/NikosTzivas/backup-drop.git
 cd backup-drop
 ./scripts/install-linux.sh
 ```

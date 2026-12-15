@@ -38,7 +38,7 @@
 ### macOS
 
 ```sh
-git clone https://github.com/YOUR_USERNAME/backup-drop.git
+git clone https://github.com/NikosTzivas/backup-drop.git
 cd backup-drop
 ./scripts/build-mac.sh
 cp -R "dist/Backup Drop.app" /Applications/
@@ -50,7 +50,7 @@ cp -R "dist/Backup Drop.app" /Applications/
 ### Linux (Debian, Ubuntu, Linux Mint)
 
 ```sh
-git clone https://github.com/YOUR_USERNAME/backup-drop.git
+git clone https://github.com/NikosTzivas/backup-drop.git
 cd backup-drop
 ./scripts/install-linux.sh
 ```

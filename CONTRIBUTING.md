@@ -5,7 +5,7 @@ Thanks for taking a look. Small, focused changes are the easiest to review.
 ## Setup
 
 ```sh
-git clone https://github.com/YOUR_USERNAME/backup-drop.git
+git clone https://github.com/NikosTzivas/backup-drop.git
 cd backup-drop
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt ruff
