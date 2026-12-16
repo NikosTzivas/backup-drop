@@ -11,6 +11,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt ruff
 ```
 
+On Windows use `py -3 -m venv .venv` and `.venv\Scripts\pip install -r requirements.txt ruff`.
 On Linux the GUI also needs the system packages installed by `scripts/install-linux.sh`,
 and the virtual environment has to be created with `--system-site-packages`.
 The tests do not need a GUI.
@@ -37,6 +38,7 @@ If you changed the UI, also run `python3 tests/ui_preview.py out/` (needs `playw
 
 - **Translations.** UI text lives in `app/ui/index.html` and `app/ui/app.js`, user-facing messages in `app/*.py`.
   A small string table with an English and a Greek set would unlock the project for more people.
+- Windows testing on different Windows versions and DPI settings.
 - Linux testing on other desktops and distributions, with notes on what works.
 - Windows support (the packer and Telegram client are portable, the window, tray and autostart are not).
 - Optional encryption of archives before upload.

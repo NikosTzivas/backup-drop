@@ -103,6 +103,8 @@ class Api:
         log.info("%s started", APP_NAME)
 
     def _shutdown(self) -> None:
+        if getattr(self, "_tray", None) is not None:
+            self._tray.close()
         self._scheduler.stop()
         self._listener.stop()
         self._engine.stop()
@@ -135,6 +137,8 @@ class Api:
     def open_logs(self):
         if sys.platform == "darwin":
             subprocess.Popen(["open", str(self._log_dir)])
+        elif sys.platform.startswith("win"):
+            os.startfile(str(self._log_dir))  # Windows only
         elif sys.platform.startswith("linux"):
             try:
                 subprocess.Popen(["xdg-open", str(self._log_dir)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -150,7 +154,7 @@ class Api:
     def _app_state(self) -> dict:
         tray_obj = getattr(self, "_tray", None)
         return {"launch_at_login": autostart.is_enabled(), "keep_running": self._store.keep_running(),
-                "platform": "linux" if sys.platform.startswith("linux") else "mac",
+                "platform": "windows" if sys.platform.startswith("win") else ("linux" if sys.platform.startswith("linux") else "mac"),
                 "tray": True if sys.platform == "darwin" else bool(tray_obj and tray_obj.usable)}
 
     @safe
@@ -310,6 +314,8 @@ class Api:
             raise ConfigError("Το αρχείο δεν υπάρχει πια.")
         if sys.platform == "darwin":
             subprocess.Popen(["open", "-R", str(target)])
+        elif sys.platform.startswith("win"):
+            subprocess.Popen(["explorer", f"/select,{target}"])
         elif sys.platform.startswith("linux"):
             subprocess.Popen(["xdg-open", str(target.parent)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {"ok": True}
@@ -361,6 +367,30 @@ class Api:
         window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
 
 
+def _windows_window_icon(window) -> None:
+    """The taskbar and title bar show Python's icon unless the form gets one. Needs the .ico next to the logo."""
+    try:
+        from System import Action
+        from System.Drawing import Icon
+        form = window.native
+        icon = Icon(str(HERE / "ui" / "assets" / "logo.ico"))
+        form.Invoke(Action(lambda: setattr(form, "Icon", icon)))
+    except Exception:
+        log.info("window icon not set", exc_info=True)
+
+
+def _windows_process_setup() -> None:
+    """pythonw has no console (stdout/stderr are None) and would be grouped under Python's own taskbar identity."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w"))
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BackupDrop.App")
+    except Exception:
+        pass
+
+
 def _prepare_window(window, api: Api, no_dock: bool = False, applet: bool = False) -> None:
     """Runs once the window exists: connect drag & drop, set the Dock icon and the menu-bar name."""
     try:
@@ -371,11 +401,13 @@ def _prepare_window(window, api: Api, no_dock: bool = False, applet: bool = Fals
     def mac_polish():
         if getattr(api, "_tray", None) is not None:
             api._tray.install()
-        if sys.platform.startswith("linux"):
+        if sys.platform != "darwin":
             if api._background and not api._tray.usable:
                 log.warning("started hidden but there is no tray icon: showing the window so the app is not lost")
                 api._background = False
                 window.show()
+            if sys.platform.startswith("win"):
+                _windows_window_icon(window)
             return  # everything below is macOS only
         if no_dock:
             tray.set_dock_visible(False, force=True)  # hidden start, or the applet owns the Dock icon: only the menu-bar icon
@@ -402,13 +434,19 @@ def _prepare_window(window, api: Api, no_dock: bool = False, applet: bool = Fals
 
 
 def _single_instance(state_dir: Path):
-    """Two copies would send every scheduled backup twice and fight over the bot's messages. flock frees itself on exit."""
-    import fcntl
+    """Two copies would send every scheduled backup twice and fight over the bot's messages. The lock frees itself on exit (flock on Mac/Linux, msvcrt on Windows)."""
     state_dir.mkdir(parents=True, exist_ok=True)
-    handle = open(state_dir / "app.lock", "w")
+    handle = open(state_dir / "app.lock", "a+")
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if sys.platform.startswith("win"):
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
+        handle.close()
         return None
     return handle
 
@@ -481,7 +519,8 @@ def _enable_hang_dump(log_dir: Path) -> None:
         log_dir.mkdir(parents=True, exist_ok=True)
         dump = open(log_dir / "hang-dump.log", "a", buffering=1)
         faulthandler.enable(file=dump, all_threads=True)
-        faulthandler.register(signal.SIGUSR1, file=dump, all_threads=True, chain=False)
+        if hasattr(signal, "SIGUSR1"):
+            faulthandler.register(signal.SIGUSR1, file=dump, all_threads=True, chain=False)
         dump.write(f"\n=== {APP_NAME} pid {os.getpid()} started {time.strftime('%d/%m %H:%M:%S')} ===\n")
     except Exception:
         log.exception("hang dump not available")
@@ -499,6 +538,8 @@ def _wake_running_copy(state_dir: Path) -> bool:
 
 
 def main() -> int:
+    if sys.platform.startswith("win"):
+        _windows_process_setup()
     if "--version" in sys.argv:
         print(f"{APP_NAME} {VERSION}")
         return 0

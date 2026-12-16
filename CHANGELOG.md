@@ -3,6 +3,17 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Windows 10 and 11 support: installer (`scripts/install-windows.ps1`), tray icon, start at login, Explorer integration.
+- CI runs the tests on Windows as well.
+
+### Changed
+- Python 3.10 is the minimum version.
+- File names inside zip archives always use `/`, whatever the system.
+- `Thumbs.db` and `desktop.ini` are skipped when zipping folders.
+
 ## [0.1.0] - 2026-12-14
 
 First public release.

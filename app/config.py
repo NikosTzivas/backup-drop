@@ -25,6 +25,8 @@ def default_state_dir() -> Path:
     env = os.environ.get("BACKUPDROP_STATE_DIR")
     if env:
         return Path(env)
+    if sys.platform.startswith("win"):  # %APPDATA%\\BackupDrop
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "BackupDrop"
     if sys.platform.startswith("linux"):  # XDG: ~/.local/share/BackupDrop
         return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "BackupDrop"
     return Path.home() / "Library" / "Application Support" / "BackupDrop"
@@ -34,6 +36,8 @@ def default_log_dir() -> Path:
     env = os.environ.get("BACKUPDROP_LOG_DIR")
     if env:
         return Path(env)
+    if sys.platform.startswith("win"):  # %LOCALAPPDATA%\\BackupDrop\\Logs
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "BackupDrop" / "Logs"
     if sys.platform.startswith("linux"):  # XDG: ~/.local/state/BackupDrop/logs
         return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "BackupDrop" / "logs"
     return Path.home() / "Library" / "Logs" / "BackupDrop"

@@ -549,7 +549,8 @@ class ConfigTests(Base):
 
     def test_config_file_is_private(self):
         mode = (self.state / "config.json").stat().st_mode & 0o777
-        self.assertEqual(mode, 0o600)
+        if os.name != "nt":  # Windows has no POSIX permission bits
+            self.assertEqual(mode, 0o600)
 
     def test_empty_token_keeps_saved_one(self):
         self.store.set_telegram("", "777", None)

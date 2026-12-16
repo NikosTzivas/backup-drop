@@ -254,7 +254,8 @@ class BackgroundTests(unittest.TestCase):
         self.assertFalse((self.tmp / "agents" / "com.backupdrop.app.plist").exists())
         again = app_main.Api(self.tmp / "state", self.tmp / "logs")  # new process, same config file
         self.assertTrue(again.settings()["app"]["keep_running"])
-        self.assertEqual(oct((self.tmp / "state" / "config.json").stat().st_mode & 0o777), "0o600")
+        if os.name != "nt":  # Windows has no POSIX permission bits
+            self.assertEqual(oct((self.tmp / "state" / "config.json").stat().st_mode & 0o777), "0o600")
 
     def test_stale_paths_are_repaired_at_start(self):
         import autostart
@@ -305,6 +306,65 @@ class BackgroundTests(unittest.TestCase):
         self.addCleanup(lambda: [os.environ.pop(k, None) for k in ("XDG_DATA_HOME", "XDG_STATE_HOME")])
         self.assertEqual(config.default_state_dir(), self.tmp / "d" / "BackupDrop")
         self.assertEqual(config.default_log_dir(), self.tmp / "s" / "BackupDrop" / "logs")
+
+    def test_windows_autostart_uses_the_run_key(self):
+        import types
+
+        import autostart
+        store = {}
+
+        class _Key:
+            def __init__(self, name): self.name = name
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        fake = types.SimpleNamespace(
+            HKEY_CURRENT_USER="HKCU", KEY_READ=1, KEY_SET_VALUE=2, REG_SZ=1,
+            OpenKey=lambda root, path, res=0, access=0: _Key(path),
+            CreateKey=lambda root, path: _Key(path),
+            SetValueEx=lambda key, name, res, kind, value: store.__setitem__(name, value),
+        )
+
+        def delete(key, name):
+            if name not in store:
+                raise FileNotFoundError(name)  # what the real winreg raises
+            del store[name]
+        fake.DeleteValue = delete
+
+        def query(key, name):
+            if name not in store:
+                raise OSError("missing")
+            return store[name], 1
+        fake.QueryValueEx = query
+        os.environ.pop("BACKUPDROP_LAUNCHAGENTS_DIR")
+        real = sys.platform
+        sys.platform = "win32"
+        sys.modules["winreg"] = fake
+        self.addCleanup(lambda: (setattr(sys, "platform", real), sys.modules.pop("winreg", None)))
+        self.assertFalse(autostart.is_enabled())
+        autostart.enable("C:/app/.venv/Scripts/python.exe", "C:/app/app/main.py", self.tmp / "logs")
+        self.assertTrue(autostart.is_enabled())
+        command = store["BackupDrop"]
+        self.assertIn("--background", command)
+        self.assertIn('"C:/app/app/main.py"', command)
+        self.assertTrue(command.startswith('"'), "paths with spaces must be quoted")
+        self.assertFalse(autostart.refresh_if_enabled("C:/app/.venv/Scripts/python.exe", "C:/app/app/main.py", self.tmp / "logs"))
+        self.assertTrue(autostart.refresh_if_enabled("D:/moved/python.exe", "D:/moved/main.py", self.tmp / "logs"))
+        self.assertIn("D:/moved/main.py", store["BackupDrop"])
+        autostart.disable()
+        self.assertFalse(autostart.is_enabled())
+        autostart.disable()  # twice: no error
+
+    def test_windows_paths_use_appdata(self):
+        import config
+        real = sys.platform
+        sys.platform = "win32"
+        self.addCleanup(lambda: setattr(sys, "platform", real))
+        os.environ.pop("BACKUPDROP_STATE_DIR", None); os.environ.pop("BACKUPDROP_LOG_DIR", None)
+        os.environ["APPDATA"] = str(self.tmp / "roaming"); os.environ["LOCALAPPDATA"] = str(self.tmp / "local")
+        self.addCleanup(lambda: [os.environ.pop(k, None) for k in ("APPDATA", "LOCALAPPDATA")])
+        self.assertEqual(config.default_state_dir(), self.tmp / "roaming" / "BackupDrop")
+        self.assertEqual(config.default_log_dir(), self.tmp / "local" / "BackupDrop" / "Logs")
 
     def test_tray_without_appindicator_is_not_usable_and_does_not_crash(self):
         import tray

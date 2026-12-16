@@ -12,10 +12,18 @@ from pathlib import Path
 
 log = logging.getLogger("backupdrop")
 LINUX = sys.platform.startswith("linux")
+WINDOWS = sys.platform.startswith("win")
+MAC = sys.platform == "darwin"
 ICON_DIR = Path(__file__).resolve().parent / "ui" / "assets"  # holds logo.png → icon name "logo"
 
 
 def call_on_main(fn) -> None:
+    if WINDOWS:  # pywebview's window calls are thread-safe there; pystray has its own thread
+        try:
+            fn()
+        except Exception:
+            log.exception("call failed")
+        return
     if LINUX:
         try:
             from gi.repository import GLib
@@ -40,8 +48,8 @@ DOCK_MANAGED = True  # False in applet mode: the applet owns the Dock icon, this
 
 
 def set_dock_visible(visible: bool, activate: bool = False, force: bool = False) -> None:
-    if LINUX:
-        return  # no Dock on Linux
+    if not MAC:
+        return  # no Dock outside macOS
     if not DOCK_MANAGED and not force:
         if visible and activate:
             activate_app()
@@ -60,7 +68,7 @@ def set_dock_visible(visible: bool, activate: bool = False, force: bool = False)
 
 
 def activate_app() -> None:
-    if LINUX:
+    if not MAC:
         return
 
     def go():
@@ -82,6 +90,27 @@ class Tray:
     def usable(self) -> bool:
         """True when there really is an icon the user can click to get the window back. Without one, closing the window must quit."""
         return self._item is not None
+
+    def _install_windows(self) -> None:
+        import pystray
+        from PIL import Image
+        image = Image.open(ICON_DIR / "logo.png").convert("RGBA").resize((64, 64))
+        on_open, on_quit = self._on_open, self._on_quit
+        menu = pystray.Menu(
+            pystray.MenuItem("Άνοιγμα Backup Drop", lambda icon, item: on_open(), default=True),  # a click on the icon opens the window
+            pystray.MenuItem("Έξοδος", lambda icon, item: on_quit()),
+        )
+        icon = pystray.Icon("backup-drop", image, "Backup Drop", menu)
+        icon.run_detached()
+        self._item = icon
+
+    def close(self) -> None:
+        """Windows keeps a ghost icon in the notification area until the mouse passes over it, unless it is removed on exit."""
+        if WINDOWS and self._item is not None:
+            try:
+                self._item.stop()
+            except Exception:
+                log.info("tray icon not removed", exc_info=True)
 
     def _install_linux(self) -> None:
         import gi
@@ -118,9 +147,9 @@ class Tray:
         """Main thread only (use call_on_main). Safe to call twice."""
         if self._item is not None:
             return
-        if LINUX:
+        if LINUX or WINDOWS:
             try:
-                self._install_linux()
+                self._install_windows() if WINDOWS else self._install_linux()
             except Exception as error:
                 log.info("tray icon not installed: %s", error)
             return

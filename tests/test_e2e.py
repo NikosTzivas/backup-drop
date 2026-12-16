@@ -105,7 +105,8 @@ class EndToEnd(unittest.TestCase):
                 page.wait_for_function("document.querySelector('#setMsg').textContent.includes('test_bot')", timeout=8000)
                 self.assertTrue(any("συνδέθηκε" in m["text"] for m in fake.messages))
                 self.assertNotIn("TESTTOKEN", page.content(), "the token must never be visible in the page")
-                self.assertEqual((tmp / "state" / "config.json").stat().st_mode & 0o777, 0o600)
+                if os.name != "nt":  # Windows has no POSIX permission bits
+                    self.assertEqual((tmp / "state" / "config.json").stat().st_mode & 0o777, 0o600)
                 page.wait_for_function("document.querySelector('#cmdChip').textContent.includes('ακούει')", timeout=15000)
 
                 # 3. drop a folder and a file, choose "send"

@@ -38,8 +38,8 @@ flowchart TB
 | `telegram_client.py` | Minimal Bot API client: `sendDocument` with progress, `sendMessage`, `getUpdates`, error mapping |
 | `commands.py` | Long-polls the bot and turns `/backup`, `/list`, `/status` into engine calls |
 | `config.py` | One JSON file with the token, settings and jobs. Written atomically with mode `600` |
-| `autostart.py` | Start at login: LaunchAgent on macOS, XDG autostart entry on Linux |
-| `tray.py` | Menu bar item (AppKit) or tray indicator (AppIndicator) and Dock handling |
+| `autostart.py` | Start at login: LaunchAgent on macOS, `HKCU\...\Run` registry value on Windows, XDG autostart entry on Linux |
+| `tray.py` | Menu bar item (AppKit), tray icon on Windows (pystray) or tray indicator on Linux (AppIndicator) and Dock handling |
 
 ## Life of a backup
 
@@ -84,7 +84,7 @@ to a file only the user can read. The macOS launcher uses them, and a second sta
 With *keep running* on, closing the window hides it and the process stays alive, so schedules and commands keep working.
 The menu bar or tray icon reopens the window or quits for good. On macOS the app bundle is a small stay-open AppleScript applet that
 launches the Python program, so the Dock shows one icon with a running indicator.
-If the tray library is missing on Linux, closing the window quits, because there would be no way back in.
+If the tray library is missing on Linux or Windows, closing the window quits, because there would be no way back in.
 
 ## Testing approach
 

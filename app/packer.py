@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 MAX_PART = 49 * 1024 * 1024
-JUNK_NAMES = {".DS_Store", ".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems", ".localized"}
+JUNK_NAMES = {".DS_Store", ".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems", ".localized", "Thumbs.db", "desktop.ini"}
 
 Progress = Optional[Callable[[str], None]]
 
@@ -55,7 +55,7 @@ def _walk_files(root: Path, skip_junk: bool) -> Iterable[tuple[Path, str]]:
             if skip_junk and name in JUNK_NAMES:
                 continue
             full = Path(current) / name
-            yield full, str(Path(root.name) / full.relative_to(root))
+            yield full, (Path(root.name) / full.relative_to(root)).as_posix()
 
 
 def folder_stats(path: Path, time_limit: float = 2.0, skip_junk: bool = True) -> dict:
@@ -187,7 +187,7 @@ def zip_paths(paths: list[Path], dest_dir: Path, zip_name: str, skip_junk: bool 
             if item.is_dir():
                 for full, arc in _walk_files(item, skip_junk):
                     inner = Path(arc).parts[1:]
-                    arcname = str(Path(top, *inner))
+                    arcname = Path(top, *inner).as_posix()
                     try:
                         archive.write(full, arcname)
                         count += 1
@@ -202,7 +202,7 @@ def zip_paths(paths: list[Path], dest_dir: Path, zip_name: str, skip_junk: bool 
                 for current, dirs, files in os.walk(item):
                     if not dirs and not files:
                         rel = Path(current).relative_to(item)
-                        archive.write(current, str(Path(top, rel)) + "/")
+                        archive.write(current, Path(top, rel).as_posix() + "/")
             else:
                 try:
                     archive.write(item, top)

@@ -14,10 +14,10 @@
 </p>
 
 <p align="center">
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg">
   <a href="https://github.com/NikosTzivas/backup-drop/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/NikosTzivas/backup-drop/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg">
-  <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg">
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg">
 </p>
 
 <p align="center">
@@ -46,7 +46,7 @@ It is not a replacement for a proper backup system, see [Limitations](#limitatio
   Only the chat you configured is listened to.
 - **Join tab** (*Ένωση*). Put the downloaded parts back together. The app checks that no part is missing,
   shows progress, and can compare the result with the `sha256` from the caption.
-- **Runs in the background.** Optional start at login, with a menu bar (macOS) or tray (Linux) icon.
+- **Runs in the background.** Optional start at login, with a menu bar (macOS) or tray (Windows, Linux) icon.
 - **Local first.** The bot token is stored in a file only you can read and is never sent to the UI layer.
   There is no account, no telemetry and no server component.
 
@@ -95,7 +95,8 @@ It is not a replacement for a proper backup system, see [Limitations](#limitatio
 
 - Python 3.10 or newer
 - A Telegram bot token and your chat ID ([setup guide](docs/telegram-setup.md), about two minutes)
-- macOS, or a Debian based Linux such as Ubuntu or Linux Mint
+- macOS, Windows 10 or 11, or a Debian based Linux such as Ubuntu or Linux Mint
+- On Windows, the Microsoft Edge WebView2 runtime (already part of Windows 11 and up to date Windows 10)
 
 ## Install
 
@@ -111,6 +112,23 @@ cp -R "dist/Backup Drop.app" /Applications/
 The first build creates a virtual environment and installs `pywebview` and PyObjC, which takes a few minutes.
 The app launches the Python environment inside this folder, so keep the folder where it is.
 If you move it, run `./scripts/build-mac.sh` again.
+
+### Windows
+
+In PowerShell:
+
+```powershell
+git clone https://github.com/NikosTzivas/backup-drop.git
+cd backup-drop
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+```
+
+The script creates a `.venv` inside the folder, installs the dependencies, and adds a **Backup Drop** shortcut
+to the Start Menu (add `-Desktop` for a Desktop shortcut too). Keep the folder where it is: the shortcut points into it.
+If you move it, run the script again. `-Uninstall` removes the shortcuts and the start at login entry.
+
+Python 3.10 or newer is needed ([python.org](https://www.python.org/downloads/windows/), tick "Add python.exe to PATH").
+Windows support is new and has seen less use than macOS. Bug reports are welcome.
 
 ### Linux (Debian, Ubuntu, Linux Mint)
 
@@ -169,13 +187,14 @@ The same thing from a shell: `cat name.zip.0* > name.zip`.
 
 ## Where things are stored
 
-| | macOS | Linux |
-| --- | --- | --- |
-| Settings, history | `~/Library/Application Support/BackupDrop/` | `~/.local/share/BackupDrop/` |
-| Logs | `~/Library/Logs/BackupDrop/` | `~/.local/state/BackupDrop/logs/` |
-| Start at login | `~/Library/LaunchAgents/com.backupdrop.app.plist` | `~/.config/autostart/backup-drop.desktop` |
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Settings, history | `~/Library/Application Support/BackupDrop/` | `%APPDATA%\BackupDrop\` | `~/.local/share/BackupDrop/` |
+| Logs | `~/Library/Logs/BackupDrop/` | `%LOCALAPPDATA%\BackupDrop\Logs\` | `~/.local/state/BackupDrop/logs/` |
+| Start at login | `~/Library/LaunchAgents/com.backupdrop.app.plist` | `HKCU\...\Run` registry value `BackupDrop` | `~/.config/autostart/backup-drop.desktop` |
 
-`config.json` holds the bot token and is created with mode `600`.
+`config.json` holds the bot token. On macOS and Linux it is created with mode `600`; on Windows it relies on the
+permissions of your user profile folder, so do not put the data folder somewhere shared.
 Temporary zip files live in the same data folder while an upload runs and are removed afterwards.
 
 ## How it works
@@ -238,7 +257,7 @@ app/
   autostart.py        start at login (LaunchAgent / XDG autostart)
   tray.py             menu bar and tray icon
   ui/                 index.html, app.js, style.css, assets
-scripts/              build-mac.sh, install-linux.sh, run.sh
+scripts/              build-mac.sh, install-linux.sh, install-windows.ps1, run.sh
 tests/                unit tests, fake Telegram server, UI preview
 docs/                 architecture, setup guide, images
 ```

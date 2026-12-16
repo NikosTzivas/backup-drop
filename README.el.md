@@ -26,7 +26,7 @@
 - **Σημειώσεις αλλαγών.** Κάθε αποστολή γράφει στο σχόλιο τι άλλαξε από την προηγούμενη της ίδιας πηγής: ➕ νέα, ✏️ αλλαγμένα, 🗑 διαγραμμένα.
 - **Εντολές από το Telegram.** `/backup`, `/backup όνομα`, `/list`, `/status`. Ακούει μόνο στο chat που έχεις ορίσει.
 - **Καρτέλα «Ένωση».** Ενώνει τα κομμάτια που κατέβασες, ελέγχει ότι δεν λείπει κανένα και συγκρίνει το αποτέλεσμα με το `sha256`.
-- **Στο background.** Προαιρετική εκκίνηση με το σύστημα, με εικονίδιο στη menu bar (macOS) ή στο tray (Linux).
+- **Στο background.** Προαιρετική εκκίνηση με το σύστημα, με εικονίδιο στη menu bar (macOS) ή στο tray (Windows, Linux).
 - **Τοπικά.** Το token μένει σε αρχείο που διαβάζεις μόνο εσύ. Δεν υπάρχει λογαριασμός, telemetry ή server.
 
 Η εφαρμογή είναι για προσωπικά αρχεία (project, σημειώσεις, ρυθμίσεις, exports). Δεν αντικαθιστά σοβαρό σύστημα backup.
@@ -46,6 +46,21 @@ cp -R "dist/Backup Drop.app" /Applications/
 
 Το πρώτο build φτιάχνει virtual environment και εγκαθιστά `pywebview` και PyObjC (λίγα λεπτά).
 Η εφαρμογή τρέχει το Python που βρίσκεται μέσα σε αυτόν τον φάκελο, οπότε μην τον μετακινήσεις. Αν τον μετακινήσεις, ξανατρέξε το `./scripts/build-mac.sh`.
+
+### Windows
+
+Στο PowerShell:
+
+```powershell
+git clone https://github.com/NikosTzivas/backup-drop.git
+cd backup-drop
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+```
+
+Φτιάχνει `.venv` μέσα στον φάκελο, εγκαθιστά τις βιβλιοθήκες και προσθέτει συντόμευση **Backup Drop** στο Start Menu (με `-Desktop` και στην επιφάνεια εργασίας).
+Μην μετακινήσεις τον φάκελο· αν το κάνεις, ξανατρέξε το script. Το `-Uninstall` αφαιρεί τις συντομεύσεις και την εκκίνηση με τα Windows.
+Χρειάζεται Python 3.10+ ([python.org](https://www.python.org/downloads/windows/), με τικ στο "Add python.exe to PATH") και το Edge WebView2 (υπάρχει στα Windows 11).
+Η υποστήριξη Windows είναι καινούργια και έχει δοκιμαστεί λιγότερο.
 
 ### Linux (Debian, Ubuntu, Linux Mint)
 
@@ -73,10 +88,10 @@ cd backup-drop
 
 ## Πού αποθηκεύονται τα δεδομένα
 
-| | macOS | Linux |
-| --- | --- | --- |
-| Ρυθμίσεις, ιστορικό | `~/Library/Application Support/BackupDrop/` | `~/.local/share/BackupDrop/` |
-| Logs | `~/Library/Logs/BackupDrop/` | `~/.local/state/BackupDrop/logs/` |
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Ρυθμίσεις, ιστορικό | `~/Library/Application Support/BackupDrop/` | `%APPDATA%\BackupDrop\` | `~/.local/share/BackupDrop/` |
+| Logs | `~/Library/Logs/BackupDrop/` | `%LOCALAPPDATA%\BackupDrop\Logs\` | `~/.local/state/BackupDrop/logs/` |
 
 ## Ασφάλεια και περιορισμοί
 

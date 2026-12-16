@@ -680,14 +680,17 @@
     $('sCommands').checked = Boolean(r.telegram.commands_enabled);
     if (r.app) {
       $('aLogin').checked = Boolean(r.app.launch_at_login); $('aKeep').checked = Boolean(r.app.keep_running);
-      window.__bdLinux = r.app.platform === 'linux';
+      window.__bdLinux = r.app.platform !== 'mac';
       if (r.version) $('aboutLine').textContent = `Backup Drop ${r.version} · MIT License`;
-      if (r.app.platform === 'linux') {   // same app, Linux wording
-        $('aLoginTxt').textContent = 'Εκκίνηση με το σύστημα (χωρίς παράθυρο)';
+      if (r.app.platform !== 'mac') {   // same app, wording for Linux and Windows
+        const win = r.app.platform === 'windows';
+        $('aLoginTxt').textContent = win ? 'Εκκίνηση με τα Windows (χωρίς παράθυρο)' : 'Εκκίνηση με το σύστημα (χωρίς παράθυρο)';
         $('nodeMac').lastChild.textContent = 'Υπολογιστής';
         $('aHint').textContent = r.app.tray
-          ? 'Στο background το app έχει εικονίδιο στο system tray (δίπλα στο ρολόι). Από εκεί το ανοίγεις ξανά ή βγαίνεις τελείως με «Έξοδος». Τα αυτόματα backup και οι εντολές Telegram συνεχίζουν να δουλεύουν.'
-          : '⚠️ Δεν βρέθηκε εικονίδιο tray σε αυτό το σύστημα, οπότε το κλείσιμο του παραθύρου θα κλείνει το app. Δες το README (πακέτο gir1.2-ayatanaappindicator3-0.1).';
+          ? (win ? 'Στο background το app έχει εικονίδιο στην περιοχή ειδοποιήσεων (δίπλα στο ρολόι, ίσως κάτω από το βέλος ^). Από εκεί το ανοίγεις ξανά ή βγαίνεις τελείως με «Έξοδος». Τα αυτόματα backup και οι εντολές Telegram συνεχίζουν να δουλεύουν.'
+                 : 'Στο background το app έχει εικονίδιο στο system tray (δίπλα στο ρολόι). Από εκεί το ανοίγεις ξανά ή βγαίνεις τελείως με «Έξοδος». Τα αυτόματα backup και οι εντολές Telegram συνεχίζουν να δουλεύουν.')
+          : (win ? '⚠️ Δεν δημιουργήθηκε εικονίδιο στην περιοχή ειδοποιήσεων (λείπουν τα πακέτα pystray/Pillow), οπότε το κλείσιμο του παραθύρου θα κλείνει το app.'
+                 : '⚠️ Δεν βρέθηκε εικονίδιο tray σε αυτό το σύστημα, οπότε το κλείσιμο του παραθύρου θα κλείνει το app. Δες το README (πακέτο gir1.2-ayatanaappindicator3-0.1).');
       }
     }
     $('sToken').placeholder = r.telegram.has_token ? `${r.telegram.token_hint} (αποθηκευμένο, άφησέ το κενό για να μείνει)` : '123456789:AAH…';
