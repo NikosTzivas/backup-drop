@@ -5,6 +5,10 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Disk space
+- Settings shows how much disk the app uses, updated live, with a cleanup button.
+- Temporary files and oversized logs are removed by themselves when the uploads finish.
+
 ### Upload speed
 - Parts of a big file upload in parallel (3 at a time by default, 1 to 4 in Settings). Fewer if Telegram answers «too many requests».
 - Live estimate of the time left and the upload speed, in the window and on the Telegram card.

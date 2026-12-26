@@ -21,6 +21,7 @@ from typing import Callable, Optional
 import ledger
 import packer
 import report
+import storage
 import uploader
 from config import Store
 from telegram_client import Telegram, TelegramError
@@ -80,7 +81,7 @@ class RunLog:
 
 
 class Engine:
-    def __init__(self, store: Store, state_dir: Path, *, part_size: int = packer.MAX_PART, pause_between_parts: float = 1.1,
+    def __init__(self, store: Store, state_dir: Path, *, log_dir: Optional[Path] = None, part_size: int = packer.MAX_PART, pause_between_parts: float = 1.1,
                  telegram_factory: Optional[Callable[[], Telegram]] = None, clock: Callable[[], float] = time.time):
         self.store = store
         self.state_dir = Path(state_dir)
@@ -97,9 +98,22 @@ class Engine:
         self._current: Optional[RunLog] = None
         self._last_finished: Optional[dict] = None
         self._history: list[dict] = self._load_history()
+        self._files = threading.Lock()
+        self.log_dir = Path(log_dir) if log_dir else self.state_dir / "logs"
         self._stop = threading.Event()
         self._worker: Optional[threading.Thread] = None
         self.on_finish: Optional[Callable[[Task, dict], None]] = None
+
+    # ---------- disk ----------
+    def cleanup(self, everything: bool = False) -> bool:
+        """Delete temporary files. False (nothing done) while a backup is running, because it needs them."""
+        if not self._files.acquire(blocking=False):
+            return False
+        try:
+            storage.clean(self.state_dir, self.log_dir, everything=everything)
+            return True
+        finally:
+            self._files.release()
 
     # ---------- life ----------
     def start(self) -> None:
@@ -189,6 +203,16 @@ class Engine:
                 log.exception("task crashed")
 
     def run_task(self, task: Task) -> dict:
+        with self._files:  # the cleanup must not delete the zip of a running backup
+            result = self._run_task(task)
+        if self._queue.empty():  # everything is uploaded: tidy up without being asked
+            try:
+                self.cleanup()
+            except Exception:
+                log.exception("automatic cleanup failed")
+        return result
+
+    def _run_task(self, task: Task) -> dict:
         run = RunLog(task)
         with self._lock:
             self._current = run

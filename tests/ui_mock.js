@@ -13,6 +13,8 @@
       jobs: clone(M.jobs),
     }),
     settings: async () => ({ telegram: { has_token: M.configured, token_hint: '••••cdef', chat_id: M.chat, commands_enabled: true }, app: { launch_at_login: false, keep_running: false }, version: '0.1.0' }),
+    storage_usage: async () => ({ ok: true, temp: 0, logs: 20480, records: 3145728, other: 8192, program: 146800640, total: 149975040 }),
+    storage_clean: async () => ({ ok: true, freed: 20480 }),
     app_settings_save: async (v) => ({ ok: true, app: { launch_at_login: !!v.launch_at_login, keep_running: !!v.keep_running } }),
     settings_save: async (p) => { M.calls.push(['settings_save', p]); if (p.token && !p.token.includes(':')) return { ok: false, error: 'Το token δεν μοιάζει σωστό.' }; M.configured = true; M.chat = p.chat_id; return { ok: true }; },
     telegram_test: async () => ({ ok: true, bot: 'my_backup_bot' }),

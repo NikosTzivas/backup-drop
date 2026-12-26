@@ -379,3 +379,6 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 30px; 
 html.bd-sleep body { display: none !important; }
 html.bd-sleep::before, html.bd-sleep::after { display: none !important; }
 html.bd-sleep, html.bd-sleep * { animation: none !important; transition: none !important; }
+
+.usage { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin: 0 0 12px; }
+.usage dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }

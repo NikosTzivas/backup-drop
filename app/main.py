@@ -32,6 +32,7 @@ import autostart  # noqa: E402
 import packer  # noqa: E402
 import tray  # noqa: E402
 from commands import CommandListener, Commander  # noqa: E402
+import storage  # noqa: E402
 from config import APP_NAME, VERSION, ConfigError, Store, default_log_dir, default_state_dir  # noqa: E402
 from engine import Engine, Scheduler  # noqa: E402
 from telegram_client import Telegram, TelegramError  # noqa: E402
@@ -84,7 +85,7 @@ class Api:
         self._log_dir = Path(log_dir or default_log_dir())
         self._log_file = setup_logging(self._log_dir)
         self._store = Store(self._state_dir / "config.json")
-        self._engine = Engine(self._store, self._state_dir, pause_between_parts=pause_between_parts)
+        self._engine = Engine(self._store, self._state_dir, log_dir=self._log_dir, pause_between_parts=pause_between_parts)
         self._scheduler = Scheduler(self._engine, self._store, period=scheduler_period)
         self._commander = Commander(self._engine, self._store)
         self._listener = CommandListener(self._store, self._commander, poll_seconds=poll_seconds)
@@ -145,6 +146,24 @@ class Api:
             except OSError:
                 log.info("xdg-open not available")
         return {"ok": True}
+
+    # ---------- disk ----------
+    @safe
+    def storage_usage(self):
+        usage = storage.data_usage(self._state_dir, self._log_dir)
+        cached = getattr(self, "_program_size", None)
+        if cached is None or time.monotonic() - cached[0] > 60:  # thousands of files that rarely change
+            cached = self._program_size = (time.monotonic(), storage.size_of(HERE.parent))
+        usage["program"] = cached[1]
+        usage["total"] = sum(usage.values())
+        return {"ok": True, **usage}
+
+    @safe
+    def storage_clean(self):
+        before = sum(storage.data_usage(self._state_dir, self._log_dir).values())
+        if not self._engine.cleanup(everything=True):
+            raise ConfigError("Τρέχει backup. Τα προσωρινά αρχεία χρειάζονται ακόμα· θα σβηστούν μόνα τους όταν τελειώσει.")
+        return {"ok": True, "freed": max(0, before - sum(storage.data_usage(self._state_dir, self._log_dir).values()))}
 
     # ---------- telegram ----------
     @safe

@@ -170,6 +170,20 @@ try{document.documentElement.dataset.glass=localStorage.getItem("bdrop-glass")==
           <p class="form-msg" id="workersMsg"></p>
         </section>
 
+        <section class="card">
+          <div class="card-h"><div><h2>Χώρος στον δίσκο</h2><p class="hint">Πόσο πιάνει το app, ζωντανά</p></div><span id="diskTotal" class="chip info">…</span></div>
+          <dl class="usage">
+            <dt>Προσωρινά (zip του backup που τρέχει)</dt><dd id="diskTemp">…</dd>
+            <dt>Logs</dt><dd id="diskLogs">…</dd>
+            <dt>Μνήμη του τι έχει ανέβει</dt><dd id="diskRecords">…</dd>
+            <dt>Ρυθμίσεις και ιστορικό</dt><dd id="diskOther">…</dd>
+            <dt>Φάκελος του προγράμματος</dt><dd id="diskProgram">…</dd>
+          </dl>
+          <button id="diskClean" class="btn small">Εκκαθάριση τώρα</button>
+          <p class="note">Τα προσωρινά σβήνουν μόνα τους μόλις τελειώσουν τα uploads. Η μνήμη του τι έχει ανέβει δεν σβήνεται, αλλιώς όλα θα ανέβαιναν ξανά από την αρχή.</p>
+          <p class="form-msg" id="diskMsg"></p>
+        </section>
+
         <section class="card help">
             <div class="card-h"><div><h2>Εντολές από το Telegram</h2><p class="hint">Γράψε στο bot σου, από το chat που έχεις ορίσει</p></div><span id="cmdChip" class="chip"></span></div>
             <ol class="howto">

@@ -721,6 +721,17 @@
     setMsg('workersMsg', r.ok ? 'Αποθηκεύτηκε. Ισχύει από το επόμενο αρχείο.' : r.error, r.ok ? 'ok' : 'bad');
     setTimeout(() => setMsg('workersMsg', ''), 3000);
   });
+  async function refreshDisk() {
+    const r = await call('storage_usage');
+    if (!r || !r.ok) return;
+    for (const [id, key] of [['diskTotal', 'total'], ['diskTemp', 'temp'], ['diskLogs', 'logs'], ['diskRecords', 'records'], ['diskOther', 'other'], ['diskProgram', 'program']]) $(id).textContent = bytes(r[key]);
+  }
+  $('diskClean').addEventListener('click', async () => {
+    const r = await call('storage_clean');
+    setMsg('diskMsg', r.ok ? `Καθαρίστηκαν ${bytes(r.freed)}.` : r.error, r.ok ? 'ok' : 'bad');
+    setTimeout(() => setMsg('diskMsg', ''), 5000);
+    refreshDisk();
+  });
   $('aLogin').addEventListener('change', () => saveApp('login'));
   $('aKeep').addEventListener('change', () => saveApp('keep'));
   $('sSave').addEventListener('click', async () => {
@@ -782,6 +793,7 @@
       if (!sleeping) refresh();
     }, 1000);
     setInterval(() => { if (!sleeping && $('log').classList.contains('active')) refreshLog(); }, 2000);
+    setInterval(() => { if (!sleeping && $('settings').classList.contains('active')) refreshDisk(); }, 2000);
     ['pointerdown', 'focus'].forEach((name) => window.addEventListener(name, () => { if (sleeping) setSleeping(false, false); }, true));
   }
   if (api()) begin(); else window.addEventListener('pywebviewready', begin);

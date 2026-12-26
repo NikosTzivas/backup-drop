@@ -14,6 +14,7 @@ sys.path.insert(0, str(HERE))
 import ledger  # noqa: E402
 import packer  # noqa: E402
 import report  # noqa: E402
+import storage  # noqa: E402
 import uploader  # noqa: E402
 from commands import Commander, CommandListener  # noqa: E402
 from config import ConfigError, Store  # noqa: E402
@@ -774,6 +775,31 @@ class UploaderTests(unittest.TestCase):
         self.assertIn("Υπολογίζω", card.text("upload")[0])
         self.assertIn("Απομένουν περίπου 2 λεπτά", card.text("upload", eta=125, speed=2 * 1024 * 1024)[0])
         self.assertNotIn("Απομένουν", card.text("done")[0])
+
+
+class StorageTests(Base):
+    def test_cleanup_keeps_what_the_app_needs(self):
+        logs = self.state / "logs"
+        for path, size in ((self.state / "tmp" / "old" / "a.zip", 2_000_000), (logs / "launch.log", 2_000_000),
+                           (logs / "hang-dump.log", 100), (logs / "backup-drop.log.1", 100), (self.state / "manifests" / "k.db", 100)):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(os.urandom(size))
+        self.assertGreaterEqual(storage.data_usage(self.state, logs)["temp"], 2_000_000)
+        self.assertTrue(self.engine.cleanup())
+        self.assertFalse((self.state / "tmp").exists())
+        self.assertEqual((logs / "launch.log").stat().st_size, 0)
+        self.assertEqual((logs / "hang-dump.log").stat().st_size, 100, "a small crash log survives the automatic cleanup")
+        self.assertTrue((logs / "backup-drop.log.1").exists())
+        self.assertTrue(self.engine.cleanup(everything=True))
+        self.assertEqual((logs / "hang-dump.log").stat().st_size, 0)
+        self.assertFalse((logs / "backup-drop.log.1").exists())
+        self.assertTrue((self.state / "manifests" / "k.db").exists())
+
+    def test_nothing_is_deleted_while_a_backup_runs(self):
+        (self.state / "tmp").mkdir(parents=True)
+        with self.engine._files:
+            self.assertFalse(self.engine.cleanup(everything=True))
+        self.assertTrue((self.state / "tmp").exists())
 
 
 class JoinPartsTests(Base):
