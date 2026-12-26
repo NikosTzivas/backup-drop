@@ -366,6 +366,17 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual(config.default_state_dir(), self.tmp / "roaming" / "BackupDrop")
         self.assertEqual(config.default_log_dir(), self.tmp / "local" / "BackupDrop" / "Logs")
 
+    def test_icon_text_says_what_is_going_on(self):
+        import tray
+        self.assertEqual(tray.describe({"current": None, "last": None}), ("", ["Σε αναμονή"]))
+        title, lines = tray.describe({"queued": 13, "current": {"label": "Documents", "uploading": True, "percent": 1.4,
+                                                                "eta": 2 * 3600 + 36 * 60, "speed": 265 * 1024, "steps": []}})
+        self.assertEqual(title, "1% · 2ώ36λ")
+        self.assertEqual(lines, ["Ανεβαίνει: Documents · 1%", "Απομένουν ~2ώ36λ · 265 KB/s", "Σε ουρά: 13 ακόμα"])
+        title, lines = tray.describe({"current": None, "last": {"ok": False, "label": "x", "time": 0, "summary": "δεν πέτυχε"}})
+        self.assertEqual(title, "⚠️")
+        self.assertIn("δεν πέτυχε", lines)
+
     def test_tray_without_appindicator_is_not_usable_and_does_not_crash(self):
         import tray
         t = tray.Tray(lambda: None, lambda: None)

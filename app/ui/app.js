@@ -460,7 +460,7 @@
     const tg = s.telegram, eng = s.engine;
     let level = 'off', text, sub, mac = '', tgNode = '', moving = false;
     if (!tg.configured) { level = 'warn'; text = 'Δεν έχει ρυθμιστεί το Telegram'; sub = 'Βάλε το token και το Chat ID στις Ρυθμίσεις.'; tgNode = 'unknown'; }
-    else if (eng.busy) { level = 'ok'; text = 'Στέλνει στο Telegram…'; sub = `${eng.current.label} · ${Math.round(eng.current.percent)}%` + (eng.current.uploading ? ` · ${etaText(eng.current)}` : '') + (eng.queued ? ` · σε ουρά: ${eng.queued}` : ''); mac = 'on'; tgNode = 'on'; moving = true; }
+    else if (eng.busy) { level = 'ok'; text = 'Στέλνει στο Telegram…'; sub = `${eng.current.label} · ${Math.round(eng.current.percent)}%` + (eng.current.uploading ? ` · ${etaText(eng.current)}${eng.queued ? ' (μόνο αυτό)' : ''}` : '') + (eng.queued ? ` · σε ουρά: ${eng.queued}` : ''); mac = 'on'; tgNode = 'on'; moving = true; }
     else { level = 'ok'; text = 'Έτοιμο για αποστολή'; sub = `Chat ${tg.chat_id}` + (tg.commands.enabled ? ' · εντολές Telegram ενεργές' : ' · εντολές Telegram κλειστές'); mac = 'on'; tgNode = 'on'; }
     $('placeText').textContent = text;
     $('placeSub').textContent = sub;
@@ -487,7 +487,7 @@
     $('actEmpty').hidden = Boolean(cur || last);
     if (cur) {
       $('actTitle').textContent = 'Αποστολή: ' + cur.label;
-      $('actDesc').textContent = cur.source + (cur.uploading ? ` · ${etaText(cur)}` : '') + (eng.queued ? ` · σε ουρά: ${eng.queued}` : '');
+      $('actDesc').textContent = cur.source + (cur.uploading ? ` · ${etaText(cur)}${eng.queued ? ' (μόνο αυτό το backup)' : ''}` : '') + (eng.queued ? ` · σε ουρά: ${eng.queued}` : '');
       $('actTimer').textContent = duration(Date.now() - cur.started * 1000) || '0 s';
       $('actTimer').className = 'chip info';
       bar.hidden = false; bar.className = 'bar live';

@@ -637,6 +637,20 @@ def main() -> int:
             window.destroy()
         threading.Thread(target=flow, daemon=True, name="quit").start()
 
+    def watch_status():
+        """Keeps the icon in the menu bar telling what is going on, so the window can stay closed."""
+        while True:
+            time.sleep(2)
+            icon = api._tray
+            if icon is None or not icon.usable:
+                continue
+            try:
+                title, lines = tray.describe(api._engine.status())
+                tray.call_on_main(lambda t=title, rows=lines: icon.update(t, rows))
+            except Exception:
+                log.exception("status for the icon failed")
+
+    threading.Thread(target=watch_status, name="tray-status", daemon=True).start()
     _UiHandler.on_show = lambda: tray.call_on_main(show_window)
     _UiHandler.on_quit = lambda: quit_app()
     api._tray = tray.Tray(lambda: tray.call_on_main(show_window), quit_app, lambda: setattr(api, "_quitting", True))
