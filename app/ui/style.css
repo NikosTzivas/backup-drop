@@ -374,3 +374,8 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 30px; 
 .j-actions { display: flex; gap: 2px; }
 .card + .card { margin-top: 0; }
 .j-meta > span + span::before { content: "·"; margin-right: 10px; color: var(--faint); }
+
+/* ===== hidden window (app lives in the menu bar / tray): free the memory of everything that is only for looking at ===== */
+html.bd-sleep body { display: none !important; }
+html.bd-sleep::before, html.bd-sleep::after { display: none !important; }
+html.bd-sleep, html.bd-sleep * { animation: none !important; transition: none !important; }

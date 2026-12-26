@@ -119,7 +119,7 @@ class Api:
         jobs = []
         for job in self._store.jobs():
             jobs.append({
-                **{key: job.get(key) for key in ("id", "name", "path", "interval_min", "enabled", "only_if_changed", "last_ok", "last_ok_at", "last_error")},
+                **{key: job.get(key) for key in ("id", "name", "path", "interval_min", "enabled", "only_if_changed", "incremental", "last_ok", "last_ok_at", "last_error")},
                 "next_run": self._scheduler.next_run(job),
             })
         telegram = {**self._store.public_telegram(), "configured": self._store.is_configured(), "commands": self._listener.status()}
@@ -579,13 +579,25 @@ def main() -> int:
     api._window = window
     api._background = hidden
 
+    def sleep_page(on: bool) -> None:
+        """Tell the page to stop polling and painting (or to start again). evaluate_js waits for the UI thread, and this is
+        called from it, so it runs on a helper thread."""
+        def run():
+            try:
+                window.evaluate_js(f"window.__bdSleep && window.__bdSleep({'true' if on else 'false'})")
+            except Exception:
+                log.info("page sleep not applied", exc_info=True)
+        threading.Thread(target=run, daemon=True, name="page-sleep").start()
+
     def show_window():
         api._background = False
         tray.set_dock_visible(True, activate=True)
         window.show()
+        sleep_page(False)
 
     def hide_window():
         api._background = True
+        sleep_page(True)
         window.hide()
         tray.set_dock_visible(False)
 

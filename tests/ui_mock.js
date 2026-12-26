@@ -7,7 +7,7 @@
   };
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const api = {
-    status: async () => ({
+    status: async () => (M.calls.push(['status']), {
       telegram: { configured: M.configured, has_token: M.configured, token_hint: '••••cdef', chat_id: M.chat, commands: M.commands },
       engine: { busy: Boolean(M.current), current: M.current, queued: M.queued, last: M.last, history: M.history, pending_jobs: M.pending || [] },
       jobs: clone(M.jobs),

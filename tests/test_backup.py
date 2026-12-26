@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "app"))
 sys.path.insert(0, str(HERE))
 
+import ledger  # noqa: E402
 import packer  # noqa: E402
 from commands import Commander, CommandListener  # noqa: E402
 from config import ConfigError, Store  # noqa: E402
@@ -18,6 +19,18 @@ from fake_telegram import TOKEN, FakeTelegram  # noqa: E402
 from telegram_client import Telegram, TelegramError  # noqa: E402
 
 CHAT = "555"
+
+
+def cut(path, directory, part_size):
+    """Write the byte ranges of packer.plan_parts to disk (the app itself never does this: it uploads the ranges directly)."""
+    directory.mkdir(parents=True, exist_ok=True)
+    out = []
+    data = Path(path).read_bytes()
+    for part in packer.plan_parts(path, part_size):
+        target = directory / part.name
+        target.write_bytes(data[part.offset:part.offset + part.length])
+        out.append(target)
+    return out
 
 
 def sha(path):
@@ -77,36 +90,142 @@ class PackerTests(Base):
         zp, _ = packer.zip_paths([a, b], self.root / "out", "m.zip")
         self.assertEqual(sorted(zipfile.ZipFile(zp).namelist()), sorted(["f.txt", "f-2.txt"]))
 
-    def test_split_and_join_is_identical(self):
+    def test_parts_are_byte_ranges_and_join_back_identical(self):
         big = self.root / "big.bin"
         big.write_bytes(os.urandom(2500))
-        parts = packer.split_file(big, self.root / "parts", part_size=1000)
-        self.assertEqual([p.name for p in parts], ["big.bin.001", "big.bin.002", "big.bin.003"])
-        self.assertTrue(all(p.stat().st_size <= 1000 for p in parts))
-        joined = b"".join(p.read_bytes() for p in parts)
+        plan = packer.plan_parts(big, part_size=1000)
+        self.assertEqual([p.name for p in plan], ["big.bin.001", "big.bin.002", "big.bin.003"])
+        self.assertEqual([(p.offset, p.length) for p in plan], [(0, 1000), (1000, 1000), (2000, 500)])
+        joined = b"".join(p.read_bytes() for p in cut(big, self.root / "parts", 1000))
         self.assertEqual(hashlib.sha256(joined).hexdigest(), sha(big))
 
-    def test_split_small_file_is_untouched(self):
+    def test_small_file_is_one_part_with_its_own_name(self):
         small = self.root / "s.txt"; small.write_text("x")
-        self.assertEqual(packer.split_file(small, self.root / "p", 1000), [small])
+        self.assertEqual(packer.plan_parts(small, 1000), [packer.Part(small, 0, 1, "s.txt")])
 
-    def test_split_exact_multiple_has_no_empty_part(self):
+    def test_exact_multiple_has_no_empty_part(self):
         f = self.root / "e.bin"; f.write_bytes(b"a" * 2000)
-        self.assertEqual(len(packer.split_file(f, self.root / "p", 1000)), 2)
+        self.assertEqual(len(packer.plan_parts(f, 1000)), 2)
+
+    def test_media_is_stored_and_text_is_deflated(self):
+        import zipfile
+        src = self.root / "m"; src.mkdir()
+        (src / "photo.JPG").write_bytes(os.urandom(3000))
+        (src / "notes.txt").write_text("abc " * 2000)
+        zp, _ = packer.zip_paths([src], self.root / "out", "m.zip")
+        kinds = {i.filename: i.compress_type for i in zipfile.ZipFile(zp).infolist()}
+        self.assertEqual(kinds["m/photo.JPG"], zipfile.ZIP_STORED)
+        self.assertEqual(kinds["m/notes.txt"], zipfile.ZIP_DEFLATED)
+
+    def test_zip_files_takes_only_the_listed_names(self):
+        import zipfile
+        src = self.make_tree()
+        zp, info = packer.zip_files(src, ["proj/sub/b.bin"], self.root / "out", "d.zip")
+        self.assertEqual(zipfile.ZipFile(zp).namelist(), ["proj/sub/b.bin"])
+        self.assertEqual(info["files"], 1)
+
+
+class LedgerTests(Base):
+    def scan(self, src, tag="t"):
+        return ledger.scan_sources(self.root / "ledger", [src], True, tag)
 
     def test_fingerprint_changes_when_file_changes(self):
         src = self.make_tree()
-        before = packer.fingerprint(src)
-        self.assertEqual(before, packer.fingerprint(src))
+        first = self.scan(src, "a"); before = first.fingerprint; first.discard()
+        again = self.scan(src, "b"); self.assertEqual(before, again.fingerprint); again.discard()
         time.sleep(0.01)
         (src / "a.txt").write_text("hello again")
-        self.assertNotEqual(before, packer.fingerprint(src))
+        later = self.scan(src, "c"); self.assertNotEqual(before, later.fingerprint); later.discard()
 
     def test_fingerprint_ignores_junk_files(self):
         src = self.make_tree()
-        before = packer.fingerprint(src)
+        first = self.scan(src, "a"); before = first.fingerprint; first.discard()
         (src / ".DS_Store").write_bytes(b"different junk")
-        self.assertEqual(before, packer.fingerprint(src))
+        later = self.scan(src, "b"); self.assertEqual(before, later.fingerprint); later.discard()
+
+    def test_fingerprint_is_the_same_text_older_versions_stored(self):
+        """A stored fingerprint of an earlier version must still match, or every job would resend everything once after the update."""
+        src = self.make_tree()
+        digest = hashlib.sha256()
+        for full, arc in packer.walk_files(src, True):
+            st = full.stat()
+            digest.update(f"{arc}|{st.st_size}|{st.st_mtime_ns}\n".encode())
+        s1 = self.scan(src)
+        self.assertEqual(s1.fingerprint, digest.hexdigest())
+        s1.discard()
+        one = self.root / "one.txt"; one.write_text("x")
+        st = one.stat()
+        s2 = self.scan(one)
+        self.assertEqual(s2.fingerprint, hashlib.sha256(f"one.txt|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest())
+        s2.discard()
+
+    def test_diff_is_exact_and_commit_moves_the_baseline(self):
+        src = self.make_tree()
+        s1 = self.scan(src, "a")
+        self.assertIsNone(s1.counts())
+        self.assertEqual((s1.files, s1.bytes), (2, 5 + 5000))
+        s1.commit(100.0, full=True)
+        time.sleep(0.01)
+        (src / "a.txt").write_text("hello world, changed")
+        (src / "new.txt").write_text("new")
+        (src / "sub" / "b.bin").unlink()
+        s2 = self.scan(src, "b")
+        self.assertEqual(s2.diff(), {"counts": {"added": 1, "modified": 1, "removed": 1}, "added": ["proj/new.txt"],
+                                      "modified": ["proj/a.txt"], "removed": ["proj/sub/b.bin"]})
+        self.assertEqual(sorted(s2.changed_paths()), ["proj/a.txt", "proj/new.txt"])
+        self.assertEqual(s2.changed_bytes(), len("hello world, changed") + 3)
+        s2.discard()  # not committed: the baseline is still the first picture
+        s3 = self.scan(src, "c")
+        self.assertEqual(s3.counts(), {"added": 1, "modified": 1, "removed": 1})
+        s3.commit(200.0, full=False)
+        s4 = self.scan(src, "d")
+        self.assertEqual(s4.counts(), {"added": 0, "modified": 0, "removed": 0})
+        self.assertEqual((s4.old_meta["time"], s4.old_meta["full_time"]), (200.0, 100.0), "an incremental run keeps the time of the last full one")
+        s4.discard()
+
+    def test_long_lists_are_cut_but_counts_are_real(self):
+        src = self.make_tree()
+        s1 = self.scan(src, "a"); s1.commit(1.0, True)
+        for i in range(450):
+            (src / f"f{i:04d}.txt").write_text("x")
+        s2 = self.scan(src, "b")
+        d = s2.diff()
+        self.assertEqual(d["counts"]["added"], 450)
+        self.assertEqual(len(d["added"]), 400)
+        header = packer.change_header(d, "now", s2.files)
+        self.assertIn("➕450", header)
+        text, complete = packer.fit_changes(header, d, 100000)
+        self.assertFalse(complete)
+        self.assertIn("και 50 ακόμα", text)
+        s2.discard()
+
+    def test_old_json_ledger_is_imported_once(self):
+        import json
+        src = self.make_tree()
+        ledger_dir = self.root / "ledger"; ledger_dir.mkdir()
+        key = ledger.source_key([src])
+        st = (src / "a.txt").stat()
+        (ledger_dir / f"{key}.json").write_text(json.dumps({"time": 50.0, "files": {
+            "proj/a.txt": [st.st_size, st.st_mtime_ns], "proj/gone.txt": [1, 1]}}))
+        s = self.scan(src)
+        self.assertEqual(s.counts(), {"added": 1, "modified": 0, "removed": 1})
+        self.assertFalse((ledger_dir / f"{key}.json").exists())
+        s.discard()
+
+    def test_damaged_ledger_is_dropped_not_fatal(self):
+        src = self.make_tree()
+        s1 = self.scan(src, "a"); s1.commit(1.0, True)
+        (self.root / "ledger" / f"{ledger.source_key([src])}.db").write_bytes(b"this is not a database" * 50)
+        s2 = self.scan(src, "b")
+        self.assertIsNone(s2.counts(), "treated as a first backup")
+        s2.discard()
+
+    def test_two_sources_with_the_same_name_do_not_overwrite_each_other(self):
+        a = self.root / "x" / "f.txt"; a.parent.mkdir(); a.write_text("1")
+        b = self.root / "y" / "f.txt"; b.parent.mkdir(); b.write_text("22")
+        s = ledger.scan_sources(self.root / "ledger", [a, b], True, "t")
+        self.assertEqual((s.files, s.bytes), (2, 3))
+        s.discard()
 
 
 class TelegramTests(Base):
@@ -381,27 +500,156 @@ class ChangeNoteTests(Base):
         self.assertNotIn("Από το προηγούμενο", docs[1]["caption"])
         self.assertIn("sha256:", docs[2]["caption"])
 
-    def test_diff_helpers(self):
-        old = {"a": [1, 1], "b": [2, 2], "c": [3, 3]}
-        new = {"a": [1, 1], "b": [2, 9], "d": [4, 4]}
-        self.assertEqual(packer.diff(old, new), {"added": ["d"], "modified": ["b"], "removed": ["c"]})
-
-    def test_too_many_files_means_no_change_list_but_backup_still_works(self):
+    def test_hundreds_of_changes_still_back_up_and_report_the_real_count(self):
         src = self.make_tree()
-        old = packer.MANIFEST_LIMIT
-        packer.MANIFEST_LIMIT = 1
-        self.addCleanup(lambda: setattr(packer, "MANIFEST_LIMIT", old))
-        orig = packer.manifest
-        packer.manifest = lambda paths, skip_junk=True, limit=1: orig(paths, skip_junk, limit)
-        self.addCleanup(lambda: setattr(packer, "manifest", orig))
+        self.go(src)
+        for i in range(450):
+            (src / f"n{i:04d}.txt").write_text("x")
+        before = len(self.fake.messages)
         _, docs = self.go(src)
-        self.assertNotIn("Πρώτο backup", docs[0]["caption"])
+        self.assertIn("➕450", docs[0]["caption"])
+        self.assertLessEqual(len(docs[0]["caption"]), 1000)
+        self.assertTrue(len(self.fake.messages) - before <= 3, "the full list is cut after 3 messages")
+
+
+class IncrementalTests(Base):
+    """Jobs with «only the files that changed»: a full backup first, then small zips, and a new full one after a week."""
+
+    def job(self, src, **extra):
+        return self.store.add_job({"name": "proj", "path": str(src), "interval_min": 60, **extra})
+
+    def run_job(self, job):
+        from engine import Task
+        before = len(self.fake.documents)
+        r = self.engine.run_task(Task("job", "schedule", "proj", job_id=job["id"]))
+        self.assertTrue(r["ok"], r)
+        return r, self.fake.documents[before:]
+
+    def zip_names(self, doc_index):
+        import io
+        import zipfile
+        self.assertTrue(self.fake.payloads, "the fake server must keep the files for this test")
+        return sorted(zipfile.ZipFile(io.BytesIO(self.fake.payloads[doc_index])).namelist())
+
+    def test_first_full_then_only_changes_then_nothing(self):
+        src = self.make_tree()
+        job = self.job(src, incremental=True)
+        r, docs = self.run_job(job)
+        self.assertEqual(self.zip_names(0), ["proj/a.txt", "proj/sub/b.bin"])
+        self.assertIn("📦 Πλήρες backup", docs[0]["caption"])
+        self.assertNotIn("-changes", docs[0]["filename"])
+
+        self.clock[0] += 3600
+        time.sleep(0.01)
+        (src / "a.txt").write_text("hello again")
+        (src / "new.txt").write_text("n")
+        r, docs = self.run_job(job)
+        self.assertEqual(self.zip_names(1), ["proj/a.txt", "proj/new.txt"], "the untouched file must not be sent again")
+        self.assertTrue(docs[0]["filename"].endswith("-changes.zip"))
+        self.assertIn("🧩 Μόνο αλλαγές", docs[0]["caption"])
+        self.assertIn("➕1 ✏️1 🗑0", docs[0]["caption"])
+
+        self.clock[0] += 3600
+        r, docs = self.run_job(job)
+        self.assertTrue(r["skipped"])
+        self.assertEqual(docs, [])
+
+    def test_only_deletions_send_nothing_but_move_on(self):
+        src = self.make_tree()
+        job = self.job(src, incremental=True)
+        self.run_job(job)
+        (src / "sub" / "b.bin").unlink()
+        self.clock[0] += 60
+        r, docs = self.run_job(job)
+        self.assertTrue(r["skipped"] and docs == [])
+        r, docs = self.run_job(job)  # the deletion is now part of the picture: plainly unchanged
+        self.assertTrue(r["skipped"])
+
+    def test_a_full_backup_comes_again_after_a_week(self):
+        import ledger as led
+        src = self.make_tree()
+        job = self.job(src, incremental=True)
+        self.run_job(job)
+        self.clock[0] += led.FULL_EVERY + 10
+        (src / "a.txt").write_text("changed")
+        r, docs = self.run_job(job)
+        self.assertNotIn("-changes", docs[0]["filename"])
+        self.assertEqual(self.zip_names(1), ["proj/a.txt", "proj/sub/b.bin"])
+        self.assertIn("📦 Πλήρες backup", docs[0]["caption"])
+
+    def test_without_the_option_the_whole_folder_is_sent_again(self):
+        src = self.make_tree()
+        job = self.job(src)
+        self.run_job(job)
+        time.sleep(0.01)
+        (src / "a.txt").write_text("changed")
+        self.run_job(job)
+        self.assertEqual(self.zip_names(1), ["proj/a.txt", "proj/sub/b.bin"])
+
+
+class AlreadyBackedUpTests(Base):
+    def run_job(self, job):
+        from engine import Task
+        return self.engine.run_task(Task("job", "schedule", "proj", job_id=job["id"]))
+
+    def test_the_ledger_skips_even_if_the_stored_fingerprint_is_gone(self):
+        src = self.make_tree()
+        job = self.store.add_job({"name": "proj", "path": str(src), "interval_min": 60})
+        self.run_job(job)
+        self.store._data["jobs"][0]["last_fingerprint"] = ""   # e.g. the job was edited
+        self.assertTrue(self.run_job(job)["skipped"])
+        self.assertEqual(len(self.fake.documents), 1)
+
+    def test_a_failed_attempt_after_a_good_backup_does_not_resend_unchanged_files(self):
+        src = self.make_tree()
+        job = self.store.add_job({"name": "proj", "path": str(src), "interval_min": 60})
+        self.run_job(job)
+        self.store.mark_run(job["id"], attempt_at=1.0, ok=False, error="network down")
+        r = self.run_job(job)
+        self.assertTrue(r["ok"] and r["skipped"])
+        self.assertEqual(len(self.fake.documents), 1)
+
+    def test_older_version_state_without_a_ledger_still_skips_by_fingerprint(self):
+        src = self.make_tree()
+        job = self.store.add_job({"name": "proj", "path": str(src), "interval_min": 60})
+        self.run_job(job)
+        for f in (self.state / "manifests").glob("*"):
+            f.unlink()  # as if the ledger never existed
+        self.assertTrue(self.run_job(job)["skipped"])
+        self.assertEqual(len(self.fake.documents), 1)
+        (src / "a.txt").write_text("new content!")
+        r = self.run_job(job)
+        self.assertFalse(r["skipped"])
+
+    def test_a_new_job_sends_once_even_if_the_folder_was_dropped_before(self):
+        src = self.make_tree()
+        self.engine.run_task(__import__("engine").Task("paths", "drop", "proj", paths=[str(src)]))
+        job = self.store.add_job({"name": "proj", "path": str(src), "interval_min": 60})
+        r = self.run_job(job)
+        self.assertFalse(r["skipped"])
+        self.assertEqual(len(self.fake.documents), 2)
+
+    def test_every_part_is_exactly_its_byte_range(self):
+        big = self.root / "big.bin"; data = os.urandom(2500); big.write_bytes(data)
+        self.engine.part_size = 1000
+        from engine import Task
+        self.engine.run_task(Task("paths", "drop", "big", paths=[str(big)]))
+        got = [d["sha256"] for d in self.fake.documents]
+        want = [hashlib.sha256(data[i:i + 1000]).hexdigest() for i in (0, 1000, 2000)]
+        self.assertEqual(got, want)
+        self.assertEqual(list((self.state / "tmp").glob("**/*")), [], "no part files are ever written to disk")
+
+    def test_scratch_databases_are_cleaned_after_a_run(self):
+        src = self.make_tree()
+        job = self.store.add_job({"name": "proj", "path": str(src), "interval_min": 60})
+        self.run_job(job)
+        self.assertEqual([p.name for p in (self.state / "manifests").glob("*.*.db")], [])
 
 
 class JoinPartsTests(Base):
     def test_split_then_join_roundtrip_with_progress(self):
         big = self.root / "big.bin"; big.write_bytes(os.urandom(5555))
-        parts = packer.split_file(big, self.root / "parts", 1000)
+        parts = cut(big, self.root / "parts", 1000)
         self.assertEqual(len(parts), 6)
         group = packer.group_parts([self.root / "parts"])[0]
         self.assertTrue(group["ok"]); self.assertEqual(group["count"], 6)

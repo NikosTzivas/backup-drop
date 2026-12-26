@@ -34,7 +34,8 @@ flowchart TB
 | --- | --- |
 | `main.py` | Creates the window, exposes `Api` to JavaScript, serves the UI files from a local HTTP server, handles show/hide and quit |
 | `engine.py` | A single worker thread takes tasks from a queue. Builds captions, records history. Also contains `Scheduler` |
-| `packer.py` | Zips folders, splits files, joins parts, computes fingerprints and per-file manifests for change detection |
+| `packer.py` | Zips folders (or just the changed files), plans the 49 MiB parts, joins parts |
+| `ledger.py` | One walk per run. A SQLite file per source records what the last good backup looked like; added/modified/removed are SQL queries |
 | `telegram_client.py` | Minimal Bot API client: `sendDocument` with progress, `sendMessage`, `getUpdates`, error mapping |
 | `commands.py` | Long-polls the bot and turns `/backup`, `/list`, `/status` into engine calls |
 | `config.py` | One JSON file with the token, settings and jobs. Written atomically with mode `600` |
@@ -47,24 +48,28 @@ flowchart TB
 sequenceDiagram
     participant U as Source (drop, schedule, command)
     participant E as Engine
+    participant L as Ledger
     participant P as Packer
     participant T as Telegram
     U->>E: submit(paths)
-    E->>P: manifest(paths), compare with last good manifest
-    E->>P: zip folder (skip .DS_Store and similar)
-    E->>P: split into 49 MiB parts if needed
+    E->>L: walk once, compare with the ledger
+    E->>P: zip folder (or only the changed files)
+    E->>P: plan 49 MiB parts (byte ranges, no copy)
     loop each part
         E->>T: sendDocument(part, caption)
     end
     E->>T: sendMessage(full change list) if it did not fit
-    E->>E: save manifest, write history, delete temp files
+    E->>L: commit the new picture, write history, delete temp files
 ```
 
 Details worth knowing:
 
 - **One at a time.** The engine runs one task at a time. Everything else waits in the queue, so uploads never compete for bandwidth or hit Telegram's rate limits together.
-- **Only if changed.** For a scheduled job the engine computes a fingerprint (name, size and modification time of every file). If it equals the one stored after the last successful run, the job is skipped.
-- **Change notes.** A manifest maps each archive path to its size and modification time. It is saved per source after a successful upload only, so a failed run does not hide changes from the next one.
+- **Only if changed.** A run walks the source once. The ledger holds each archive path with its size and modification time as of the last successful upload; if nothing differs, the job is skipped. A fingerprint (the same walk) is only the fallback when there is no ledger yet.
+- **Change notes.** The difference between that walk and the ledger. The ledger is replaced only after every part was uploaded, so a failed run does not hide changes from the next one. The walk is taken before zipping, so a file edited meanwhile is simply sent again next time.
+- **Incremental jobs.** With the option on, the zip contains only added and modified files. A full backup is sent first and again after 7 days, so restoring never needs a long chain. Deletions are listed in the caption but not applied.
+- **Memory.** The ledger lives in SQLite on disk, so a folder with hundreds of thousands of files costs a few megabytes, not hundreds. When the window is hidden the page stops polling and painting.
+- **Upload.** Parts are byte ranges of the archive, read straight from disk. Already compressed types (photos, video, archives) are stored without deflate. One connection is reused for all parts.
 - **Captions.** Telegram limits captions to 1024 characters. The change list is trimmed to fit and the full list follows as a message when needed. The `sha256` is always on the last part.
 - **Retries.** Transient network errors and rate limits are retried with a delay. Fatal errors (bad token, unknown chat) stop the task and are shown in the history.
 - **Temporary files.** Archives and parts are written under the data folder and removed when the task ends, successful or not. Free space is checked before zipping.

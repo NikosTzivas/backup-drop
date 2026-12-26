@@ -9,7 +9,15 @@ and the project uses [semantic versioning](https://semver.org/).
 - Windows 10 and 11 support: installer (`scripts/install-windows.ps1`), tray icon, start at login, Explorer integration.
 - CI runs the tests on Windows as well.
 
+- Incremental mode for folder jobs: only added and modified files are sent, with a full backup every 7 days.
+
 ### Changed
+- A scheduled run walks the folder once instead of three times, and decides what was already backed up from a per-source
+  database (`manifests/*.db`) written only after a successful upload. Older JSON records are imported automatically.
+- Parts are uploaded as byte ranges of the archive; no second copy is written to disk.
+- Photos, video and other compressed files are stored in the zip instead of being compressed again.
+- One connection is reused for all parts of a task, and progress updates are limited to four per second.
+- The window stops polling and painting while it is hidden in the menu bar or tray, which lowers memory use.
 - Python 3.10 is the minimum version.
 - File names inside zip archives always use `/`, whatever the system.
 - `Thumbs.db` and `desktop.ini` are skipped when zipping folders.

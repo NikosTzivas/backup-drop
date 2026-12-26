@@ -565,6 +565,7 @@
       meta.textContent = '';
       const add = (text, cls) => meta.append(h('span', cls || '', text));
       add(everyText(j.interval_min));
+      if (j.incremental) add('μόνο αλλαγές');
       if (j.interval_min && j.enabled && j.next_run !== null && !j.pending) add('επόμενο ' + inText(j.next_run));
       if (!j.enabled) add('σε παύση');
       if (j.pending) add('σε ουρά / εκτελείται', 'run');
@@ -634,7 +635,7 @@
   }
   function resetForm() {
     editingId = '';
-    $('fName').value = ''; $('fPath').value = ''; everySel.value = '60'; $('fCustom').value = ''; $('fCustom').hidden = true; $('fChanged').checked = true;
+    $('fName').value = ''; $('fPath').value = ''; everySel.value = '60'; $('fCustom').value = ''; $('fCustom').hidden = true; $('fChanged').checked = true; $('fIncr').checked = false;
     $('formTitle').textContent = 'Νέο backup';
     $('fSave').querySelector('.lbl').textContent = 'Προσθήκη';
     $('fCancel').hidden = true;
@@ -642,7 +643,7 @@
   }
   function startEdit(j) {
     editingId = j.id;
-    $('fName').value = j.name; $('fPath').value = j.path; $('fChanged').checked = Boolean(j.only_if_changed);
+    $('fName').value = j.name; $('fPath').value = j.path; $('fChanged').checked = Boolean(j.only_if_changed); $('fIncr').checked = Boolean(j.incremental);
     const known = Array.from(everySel.options).some((o) => o.value === String(j.interval_min || ''));
     everySel.value = known ? String(j.interval_min || '') : 'custom';
     $('fCustom').hidden = known; $('fCustom').value = known ? '' : j.interval_min;
@@ -663,7 +664,7 @@
   $('fPickFolder').addEventListener('click', () => pickInto('folder'));
   $('fPickFile').addEventListener('click', () => pickInto('file'));
   $('fSave').addEventListener('click', async () => {
-    const payload = { name: $('fName').value, path: $('fPath').value, interval_min: intervalValue(), only_if_changed: $('fChanged').checked };
+    const payload = { name: $('fName').value, path: $('fPath').value, interval_min: intervalValue(), only_if_changed: $('fChanged').checked, incremental: $('fIncr').checked };
     const r = editingId ? await call('job_update', editingId, payload) : await call('job_add', payload);
     if (!r.ok) { setMsg('formMsg', r.error, 'bad'); return; }
     resetForm();
@@ -741,13 +742,32 @@
     else setMsg('setMsg', 'Βρέθηκαν περισσότερα chat: διάλεξε ένα.', '');
   });
 
+  // ---- hidden window: nothing may keep polling, animating or painting while the app only lives in the menu bar / tray ----
+  let sleeping = false;
+  let forced = false;   // Python said "sleep": only Python, a real input event or the page becoming visible again may undo it
+  function setSleeping(on, byPython) {
+    on = Boolean(on);
+    forced = on && Boolean(byPython);
+    if (on === sleeping) return;
+    sleeping = on;
+    document.documentElement.classList.toggle('bd-sleep', on);   // CSS: body hidden, background effects and animations off
+    if (!on) { refresh(); if ($('log').classList.contains('active')) refreshLog(); }
+  }
+  window.__bdSleep = (on) => setSleeping(on, true);   // Python calls this when the window is hidden or shown
+  document.addEventListener('visibilitychange', () => setSleeping(document.visibilityState !== 'visible', false));
+
   function begin() {
     resetForm();
     renderStaged();
-    refresh();
+    setSleeping(document.visibilityState !== 'visible', false);
+    if (!sleeping) refresh();
     loadSettings();
-    setInterval(refresh, 1000);
-    setInterval(() => { if ($('log').classList.contains('active')) refreshLog(); }, 2000);
+    setInterval(() => {
+      if (sleeping && !forced && document.visibilityState === 'visible') setSleeping(false);   // never stay blank in a window you can see
+      if (!sleeping) refresh();
+    }, 1000);
+    setInterval(() => { if (!sleeping && $('log').classList.contains('active')) refreshLog(); }, 2000);
+    ['pointerdown', 'focus'].forEach((name) => window.addEventListener(name, () => { if (sleeping) setSleeping(false, false); }, true));
   }
   if (api()) begin(); else window.addEventListener('pywebviewready', begin);
 })();

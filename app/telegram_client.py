@@ -1,11 +1,13 @@
 """A small Telegram Bot API client (only what this app needs).
 
-- Files are streamed from disk (never loaded whole into RAM).
+- Files are streamed from disk (never loaded whole into RAM). A part is a byte range of the file: no copy is made.
+- One connection per thread is kept open between requests, so a 20-part upload does not repeat the TLS handshake 20 times.
 - The bot token is part of every URL, so every error text is scrubbed before anyone can see or log it.
 - Transient problems (no internet, 5xx, "too many requests") are retried; a wrong token or chat is reported at once.
 """
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -29,11 +31,17 @@ class TelegramError(Exception):
 class MultipartStream:
     """multipart/form-data body that reads the file in pieces. requests sees __len__ and sets Content-Length."""
 
-    def __init__(self, fields: dict[str, str], file_field: str, path: Path, filename: str, progress: Progress = None):
+    PROGRESS_EVERY = 0.25  # seconds: the window reads progress once a second, 3000 callbacks per part were wasted work
+
+    def __init__(self, fields: dict[str, str], file_field: str, path: Path, filename: str, progress: Progress = None,
+                 offset: int = 0, length: Optional[int] = None):
         self.boundary = uuid.uuid4().hex
         self.path = Path(path)
-        self.total_file = self.path.stat().st_size
+        size = self.path.stat().st_size
+        self.offset = max(0, offset)
+        self.total_file = max(0, min(size - self.offset, length)) if length is not None else max(0, size - self.offset)
         self.progress = progress
+        self._last_report = 0.0
         head = b""
         for key, value in fields.items():
             head += (
@@ -49,6 +57,7 @@ class MultipartStream:
         self._len = len(self._head) + self.total_file + len(self._tail)
         self._pos = 0  # position in the whole body
         self._file = open(self.path, "rb")
+        self._file.seek(self.offset)
 
     @property
     def content_type(self) -> str:
@@ -60,23 +69,26 @@ class MultipartStream:
     def read(self, size: int = -1) -> bytes:
         if size is None or size < 0:
             size = self._len - self._pos
-        out = b""
+        chunks = []
         while size > 0 and self._pos < self._len:
             if self._pos < len(self._head):
                 chunk = self._head[self._pos:self._pos + size]
             elif self._pos < len(self._head) + self.total_file:
-                chunk = self._file.read(min(size, 1024 * 256))
+                chunk = self._file.read(min(size, 1024 * 256, len(self._head) + self.total_file - self._pos))
                 if not chunk:  # the file got shorter while we read it
                     raise TelegramError("Το αρχείο άλλαξε ενώ στελνόταν. Ξαναδοκίμασε.")
             else:
                 offset = self._pos - len(self._head) - self.total_file
                 chunk = self._tail[offset:offset + size]
-            out += chunk
+            chunks.append(chunk)
             self._pos += len(chunk)
             size -= len(chunk)
-            if self.progress:
+        if self.progress:
+            now = time.monotonic()
+            if now - self._last_report >= self.PROGRESS_EVERY or self._pos >= self._len:
+                self._last_report = now
                 self.progress(min(max(self._pos - len(self._head), 0), self.total_file), self.total_file)
-        return out
+        return b"".join(chunks)
 
     def close(self) -> None:
         self._file.close()
@@ -90,8 +102,21 @@ class Telegram:
         self.api_base = (api_base or DEFAULT_API_BASE).rstrip("/")
         self._sleep = sleep
         self._timeout = timeout
+        self._local = threading.local()  # a requests.Session is not meant to be shared between threads
 
     # ---------- helpers ----------
+    def _post(self, url: str, **kwargs) -> requests.Response:
+        session = getattr(self._local, "session", None)
+        if session is None:
+            session = self._local.session = requests.Session()
+        return session.post(url, **kwargs)
+
+    def close(self) -> None:
+        session = getattr(self._local, "session", None)
+        if session is not None:
+            session.close()
+            self._local.session = None
+
     def scrub(self, text: object) -> str:
         out = str(text)
         if self._token:
@@ -139,7 +164,7 @@ class Telegram:
         last: Optional[TelegramError] = None
         for attempt in range(attempts):
             try:
-                response = requests.post(self._url(method), json=params or {}, timeout=timeout or self._timeout)
+                response = self._post(self._url(method), json=params or {}, timeout=timeout or self._timeout)
                 return self._interpret(response)
             except requests.exceptions.RequestException as error:
                 last = self._network_error(error)
@@ -175,13 +200,14 @@ class Telegram:
                 seen[chat["id"]] = {"id": chat["id"], "name": name, "type": chat.get("type", "")}
         return list(seen.values())
 
-    def send_document(self, path: Path, caption: str = "", filename: Optional[str] = None, progress: Progress = None, attempts: int = 4) -> dict:
+    def send_document(self, path: Path, caption: str = "", filename: Optional[str] = None, progress: Progress = None, attempts: int = 4,
+                      offset: int = 0, length: Optional[int] = None) -> dict:
         path = Path(path)
         last: Optional[TelegramError] = None
         for attempt in range(attempts):
-            stream = MultipartStream({"chat_id": self.chat_id, "caption": caption[:1000]}, "document", path, filename or path.name, progress)
+            stream = MultipartStream({"chat_id": self.chat_id, "caption": caption[:1000]}, "document", path, filename or path.name, progress, offset, length)
             try:
-                response = requests.post(
+                response = self._post(
                     self._url("sendDocument"), data=stream, headers={"Content-Type": stream.content_type}, timeout=self._timeout)
                 return self._interpret(response)["result"]
             except requests.exceptions.RequestException as error:

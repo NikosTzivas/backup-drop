@@ -207,6 +207,7 @@ class Store:
             "interval_min": interval,
             "enabled": bool(raw.get("enabled", True)),
             "only_if_changed": bool(raw.get("only_if_changed", True)),
+            "incremental": bool(raw.get("incremental", False)),
         }
 
     def add_job(self, raw: dict) -> dict:
@@ -229,7 +230,7 @@ class Store:
         with self._lock:
             for job in self._data["jobs"]:
                 if job["id"] == job_id:
-                    merged = {**job, **{k: v for k, v in raw.items() if k in ("name", "path", "interval_min", "enabled", "only_if_changed")}}
+                    merged = {**job, **{k: v for k, v in raw.items() if k in ("name", "path", "interval_min", "enabled", "only_if_changed", "incremental")}}
                     fields = self._clean_job(merged, job_id)
                     if fields["path"] != job["path"]:
                         job["last_fingerprint"] = ""  # a new path: the old "nothing changed" answer no longer applies

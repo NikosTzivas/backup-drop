@@ -146,6 +146,8 @@ try{document.documentElement.dataset.glass=localStorage.getItem("bdrop-glass")==
               </div>
             </div>
             <label class="check"><input type="checkbox" id="fChanged" checked> Στείλε μόνο αν άλλαξε κάτι</label>
+            <label class="check"><input type="checkbox" id="fIncr"> Μόνο τα αρχεία που άλλαξαν (incremental)</label>
+            <p class="note">Στέλνει μόνο τα νέα και τα αλλαγμένα αρχεία από το προηγούμενο backup, όχι ολόκληρο τον φάκελο. Το πρώτο backup, και ένα ακόμα κάθε 7 μέρες, είναι πλήρες. Για επαναφορά: το πλήρες backup και μετά τα «changes» με τη σειρά. Δουλεύει μόνο για φακέλους.</p>
             <p class="note">Αν δεν άλλαξε τίποτα από το τελευταίο backup, δεν στέλνεται ξανά το ίδιο. Με διάστημα, το πρώτο backup γίνεται μόλις πατήσεις «Προσθήκη» και μετά ακολουθεί το πρόγραμμα.</p>
             <p class="form-msg" id="formMsg"></p>
             <div class="card-f">

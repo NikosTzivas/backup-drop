@@ -39,7 +39,11 @@ It is not a replacement for a proper backup system, see [Limitations](#limitatio
 - **Large files.** Telegram bots can upload at most 50 MB per file, so bigger archives are cut into 49 MiB
   parts (`name.zip.001`, `name.zip.002`, ...). The last part carries a `sha256` of the whole file.
 - **Scheduled backups.** Add a file or folder, choose an interval (or none), and it runs by itself.
-  With *only if changed* on, nothing is sent when nothing changed.
+  With *only if changed* on, nothing is sent when nothing changed. The app keeps a record of what it already sent
+  (a small database per source), so it also knows not to resend unchanged files after a failed attempt or an edit of the job.
+- **Only the changes (optional).** Tick *Μόνο τα αρχεία που άλλαξαν* on a folder job and each run sends just the new and
+  modified files in a `...-changes.zip`. The first backup, and one more every 7 days, is a full one. To restore, take the
+  latest full backup and apply the `changes` zips after it, in order.
 - **Change notes.** Each upload says what is different from the previous one for the same source:
   added, modified and removed files. If the list is too long for a caption, the rest follows as a message.
 - **Telegram commands.** Write `/backup`, `/backup <name>`, `/list` or `/status` to your bot.

@@ -125,6 +125,7 @@ def main():
         page.wait_for_timeout(1300)
         added = page.evaluate("() => window.__mock.calls.filter(c => c[0]==='job_add').pop()[1]")
         assert added["interval_min"] == 45 and added["name"] == "Project X", added
+        assert added["incremental"] is False, "the incremental option is off unless ticked"
         assert page.locator("#jobList li").count() == 4
 
         # edit mode shows Save/Cancel; toggle off a job
@@ -221,6 +222,17 @@ def main():
         assert page.locator('.tab[data-tab="join"].active').count() == 1, "dropping must not leave the join tab"
         page.locator("#btnJoinClear").click()
         assert page.locator("#joinEmpty").is_visible()
+
+        # hidden window: the page stops polling and drops its painting, and comes back when shown
+        page.evaluate("() => window.__bdSleep(true)")
+        assert page.evaluate("() => getComputedStyle(document.body).display") == "none", "body must be hidden while asleep"
+        before_polls = page.evaluate("() => window.__mock.calls.filter(c => c[0] === 'status').length")
+        page.wait_for_timeout(2500)
+        assert page.evaluate("() => window.__mock.calls.filter(c => c[0] === 'status').length") == before_polls, "no polling while asleep"
+        page.evaluate("() => window.__bdSleep(false)")
+        assert page.evaluate("() => getComputedStyle(document.body).display") != "none", "body is back after waking"
+        page.wait_for_timeout(300)
+        assert page.evaluate("() => window.__mock.calls.filter(c => c[0] === 'status').length") > before_polls, "wake refreshes at once"
 
         # narrow window
         page.set_viewport_size({"width": 700, "height": 760})
