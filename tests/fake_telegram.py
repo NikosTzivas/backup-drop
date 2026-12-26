@@ -14,7 +14,8 @@ TOKEN = "123456:TESTTOKEN_abcdef"
 class FakeTelegram:
     def __init__(self):
         self.documents: list[dict] = []
-        self.payloads: list = []   # {chat_id, caption, filename, sha256, size}
+        self.payloads: list = []
+        self.edits: list = []   # {chat_id, caption, filename, sha256, size}
         self.messages: list[dict] = []
         self.updates: list[dict] = []
         self.fail_next: list[tuple[int, dict]] = []  # (status, json body) answered before behaving normally
@@ -53,6 +54,12 @@ class FakeTelegram:
                     with fake.lock:
                         fake.messages.append(data)
                     return self._send(200, {"ok": True, "result": {"message_id": len(fake.messages)}})
+                if method == "editMessageText":
+                    data = json.loads(body)
+                    with fake.lock:
+                        fake.messages[data["message_id"] - 1]["text"] = data["text"]
+                        fake.edits.append(data)
+                    return self._send(200, {"ok": True, "result": {"message_id": data["message_id"]}})
                 if method == "getUpdates":
                     data = json.loads(body)
                     offset = data.get("offset")
@@ -76,7 +83,9 @@ class FakeTelegram:
                     if not file_info:
                         return self._send(400, {"ok": False, "error_code": 400, "description": "Bad Request: no document"})
                     with fake.lock:
-                        fake.documents.append({"chat_id": fields.get("chat_id"), "caption": fields.get("caption", ""), **file_info})
+                        fake.documents.append({"chat_id": fields.get("chat_id"), "caption": fields.get("caption", ""),
+                                               "silent": fields.get("disable_notification") == "true",
+                                               "reply_to": fields.get("reply_to_message_id"), **file_info})
                         fake.payloads.append(payload)  # the bytes, so tests can open an uploaded zip
                     return self._send(200, {"ok": True, "result": {"message_id": len(fake.documents)}})
                 return self._send(404, {"ok": False, "error_code": 404, "description": "Not Found"})

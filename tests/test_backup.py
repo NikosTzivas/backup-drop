@@ -192,11 +192,6 @@ class LedgerTests(Base):
         d = s2.diff()
         self.assertEqual(d["counts"]["added"], 450)
         self.assertEqual(len(d["added"]), 400)
-        header = packer.change_header(d, "now", s2.files)
-        self.assertIn("➕450", header)
-        text, complete = packer.fit_changes(header, d, 100000)
-        self.assertFalse(complete)
-        self.assertIn("και 50 ακόμα", text)
         s2.discard()
 
     def test_old_json_ledger_is_imported_once(self):
@@ -324,8 +319,13 @@ class EngineTests(Base):
         self.assertEqual(result["parts"], 3)
         docs = self.fake.documents
         self.assertEqual([d["filename"] for d in docs], ["big.bin.001", "big.bin.002", "big.bin.003"])
-        self.assertIn("cat big.bin.0* > big.bin", docs[0]["caption"])
         self.assertIn(sha(big), docs[2]["caption"])
+        self.assertEqual(len(self.fake.messages), 1, "one card for the whole backup")
+        card = self.fake.messages[0]["text"]
+        self.assertIn("✅ big.bin · Backup #1", card)
+        self.assertIn("cat big.bin.0* > big.bin", card)
+        self.assertIn(sha(big), card)
+        self.assertTrue(all(d["silent"] and d["reply_to"] == "1" for d in docs), "parts make no noise and hang under the card")
 
     def test_zip_together(self):
         a = self.root / "a.txt"; a.write_text("1")
@@ -427,7 +427,8 @@ class ChangeNoteTests(Base):
     def test_first_backup_then_exact_changes(self):
         src = self.make_tree()
         _, docs = self.go(src)
-        self.assertIn("🆕 Πρώτο backup", docs[0]["caption"])
+        self.assertIn("🆕 ΠΡΩΤΟ backup", docs[0]["caption"])
+        self.assertIn("Backup #1", docs[0]["caption"])
         self.assertIn("2 αρχεία", docs[0]["caption"])
 
         self.clock[0] += 3600
@@ -436,24 +437,27 @@ class ChangeNoteTests(Base):
         (src / "sub" / "b.bin").unlink()                            # removed
         r, docs = self.go(src)
         cap = docs[0]["caption"]
-        self.assertIn("➕1 ✏️1 🗑1", cap)
-        self.assertIn("➕ proj/new.txt", cap)
-        self.assertIn("✏️ proj/a.txt", cap)
-        self.assertIn("🗑 proj/sub/b.bin", cap)
+        self.assertIn("Backup #2", cap)
+        self.assertIn("Προηγούμενο", cap)
+        self.assertIn("➕1 νέα · ✏️1 αλλαγμένα · 🗑1 διαγραμμένα", cap)
+        self.assertIn("➕ new.txt", cap)
+        self.assertIn("✏️ a.txt", cap)
+        self.assertIn("🗑 sub/b.bin", cap)
+        self.assertEqual(len(docs), 1, "few changes: no extra list file")
         self.assertIn("➕1 ✏️1 🗑1", r["summary"])
 
     def test_nothing_changed_says_so(self):
         src = self.make_tree()
         self.go(src)
         _, docs = self.go(src)
-        self.assertIn("✅ Καμία αλλαγή", docs[0]["caption"])
+        self.assertIn("🟰 Ίδιο με το προηγούμενο", docs[0]["caption"])
 
     def test_junk_files_do_not_count_as_changes(self):
         src = self.make_tree()
         self.go(src)
         (src / ".DS_Store").write_bytes(b"different junk")
         _, docs = self.go(src)
-        self.assertIn("✅ Καμία αλλαγή", docs[0]["caption"])
+        self.assertIn("🟰 Ίδιο με το προηγούμενο", docs[0]["caption"])
 
     def test_failed_upload_does_not_move_the_baseline(self):
         src = self.make_tree()
@@ -469,47 +473,67 @@ class ChangeNoteTests(Base):
         self.assertFalse(r["ok"])
         self.engine._factory = good
         _, docs = self.go(src)
-        self.assertIn("➕ proj/later.txt", docs[0]["caption"], "the change must still be reported after the failed attempt")
+        self.assertIn("➕ later.txt", docs[0]["caption"], "the change must still be reported after the failed attempt")
 
-    def test_long_lists_fit_the_caption_and_the_rest_comes_as_a_message(self):
+    def test_many_changes_are_summed_per_folder_and_listed_in_one_file(self):
         src = self.make_tree()
         self.go(src)
+        (src / "photos").mkdir(); (src / ".git").mkdir()
         for i in range(60):
-            (src / f"a_rather_long_file_name_number_{i:03d}.txt").write_text(str(i))
-        before = len(self.fake.messages)
+            (src / "photos" / f"picture_{i:03d}.txt").write_text(str(i))
+        for i in range(450):
+            (src / ".git" / f"obj{i:04d}").write_text("x")
         _, docs = self.go(src)
         cap = docs[0]["caption"]
         self.assertLessEqual(len(cap), 1000)
-        self.assertIn("➕60 ✏️0 🗑0", cap)
-        self.assertIn("όλη η λίστα στο επόμενο μήνυμα", cap)
+        self.assertIn("➕60 νέα", cap)
+        self.assertIn("📁 photos  ➕60", cap)
+        self.assertIn("450 τεχνικά αρχεία", cap)
+        self.assertNotIn("obj0001", cap)
         self.assertIn("sha256:", cap, "the hash must never be cut off")
-        full = "\n".join(m["text"] for m in self.fake.messages[before:])
-        for i in range(60):
-            self.assertIn(f"a_rather_long_file_name_number_{i:03d}.txt", full)
+        self.assertEqual(len(docs), 2, "the backup and ONE list file")
+        self.assertTrue(docs[1]["silent"] and docs[1]["filename"].endswith(".txt"))
+        listing = self.fake.payloads[-1].decode("utf-8")
+        self.assertIn("photos/picture_059.txt", listing)
+        self.assertLess(listing.index("picture_000"), listing.index("obj0000"), "technical files come last")
 
-    def test_split_file_puts_changes_on_part_one_and_hash_on_last(self):
+    def test_split_file_card_is_edited_and_parts_stay_short(self):
         big = self.root / "big.bin"; big.write_bytes(os.urandom(2500))
         self.engine.part_size = 1000
         self.go(big)
-        self.clock[0] += 60
+        self.clock[0] += 3600
         big.write_bytes(os.urandom(2600))
         _, docs = self.go(big)
         self.assertEqual(len(docs), 3)
-        self.assertIn("✏️ big.bin", docs[0]["caption"])
-        self.assertIn("cat big.bin.0* > big.bin", docs[0]["caption"])
-        self.assertNotIn("Από το προηγούμενο", docs[1]["caption"])
+        self.assertEqual(len(self.fake.messages), 2, "one card per backup, never one per part")
+        card = self.fake.messages[-1]["text"]
+        self.assertIn("✅ big.bin · Backup #2", card)
+        self.assertIn("✏️ big.bin", card)
+        self.assertIn("1 ώρα πριν", card)
+        self.assertRegex(docs[0]["caption"], r"^#big_bin_\d{4}_\d{4} · κομμάτι 1/3$")
         self.assertIn("sha256:", docs[2]["caption"])
 
-    def test_hundreds_of_changes_still_back_up_and_report_the_real_count(self):
-        src = self.make_tree()
-        self.go(src)
-        for i in range(450):
-            (src / f"n{i:04d}.txt").write_text("x")
-        before = len(self.fake.messages)
-        _, docs = self.go(src)
-        self.assertIn("➕450", docs[0]["caption"])
-        self.assertLessEqual(len(docs[0]["caption"]), 1000)
-        self.assertTrue(len(self.fake.messages) - before <= 3, "the full list is cut after 3 messages")
+    def test_a_failed_part_marks_the_card(self):
+        big = self.root / "big.bin"; big.write_bytes(os.urandom(2500))
+        self.engine.part_size = 1000
+        from engine import Task
+        real = self.engine._factory
+        def flaky():
+            tg = real()
+            send = tg.send_document
+            def once(path, **kw):
+                if kw.get("filename", "").endswith(".002"):
+                    raise TelegramError("down", fatal=True)
+                return send(path, **kw)
+            tg.send_document = once
+            return tg
+        self.engine._factory = flaky
+        r = self.engine.run_task(Task("paths", "drop", "big", paths=[str(big)]))
+        self.assertFalse(r["ok"])
+        card = self.fake.messages[-1]["text"]
+        self.assertIn("❌ big.bin", card)
+        self.assertIn("1/3", card)
+        self.assertIn("ΔΕΝ είναι πλήρες", card)
 
 
 class IncrementalTests(Base):
@@ -546,8 +570,8 @@ class IncrementalTests(Base):
         r, docs = self.run_job(job)
         self.assertEqual(self.zip_names(1), ["proj/a.txt", "proj/new.txt"], "the untouched file must not be sent again")
         self.assertTrue(docs[0]["filename"].endswith("-changes.zip"))
-        self.assertIn("🧩 Μόνο αλλαγές", docs[0]["caption"])
-        self.assertIn("➕1 ✏️1 🗑0", docs[0]["caption"])
+        self.assertIn("🧩 Μόνο τα αρχεία που άλλαξαν", docs[0]["caption"])
+        self.assertIn("➕1 νέα · ✏️1 αλλαγμένα", docs[0]["caption"])
 
         self.clock[0] += 3600
         r, docs = self.run_job(job)

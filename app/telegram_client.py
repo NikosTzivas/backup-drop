@@ -180,8 +180,14 @@ class Telegram:
     def get_me(self) -> dict:
         return self.call("getMe")["result"]
 
-    def send_message(self, text: str) -> None:
-        self.call("sendMessage", {"chat_id": self.chat_id, "text": text[:4000]})
+    def send_message(self, text: str, silent: bool = False) -> Optional[int]:
+        params: dict = {"chat_id": self.chat_id, "text": text[:4000]}
+        if silent:
+            params["disable_notification"] = True
+        return (self.call("sendMessage", params).get("result") or {}).get("message_id")
+
+    def edit_message(self, message_id: int, text: str) -> None:
+        self.call("editMessageText", {"chat_id": self.chat_id, "message_id": message_id, "text": text[:4000]}, attempts=2)
 
     def get_updates(self, offset: Optional[int] = None, timeout: int = 0) -> list[dict]:
         params: dict = {"timeout": timeout, "allowed_updates": ["message"]}
@@ -201,11 +207,17 @@ class Telegram:
         return list(seen.values())
 
     def send_document(self, path: Path, caption: str = "", filename: Optional[str] = None, progress: Progress = None, attempts: int = 4,
-                      offset: int = 0, length: Optional[int] = None) -> dict:
+                      offset: int = 0, length: Optional[int] = None, silent: bool = False, reply_to: Optional[int] = None) -> dict:
         path = Path(path)
         last: Optional[TelegramError] = None
+        fields = {"chat_id": self.chat_id, "caption": caption[:1000]}
+        if silent:
+            fields["disable_notification"] = "true"
+        if reply_to:
+            fields["reply_to_message_id"] = str(reply_to)
+            fields["allow_sending_without_reply"] = "true"
         for attempt in range(attempts):
-            stream = MultipartStream({"chat_id": self.chat_id, "caption": caption[:1000]}, "document", path, filename or path.name, progress, offset, length)
+            stream = MultipartStream(fields, "document", path, filename or path.name, progress, offset, length)
             try:
                 response = self._post(
                     self._url("sendDocument"), data=stream, headers={"Content-Type": stream.content_type}, timeout=self._timeout)

@@ -20,12 +20,12 @@ from typing import Callable, Optional
 
 import ledger
 import packer
+import report
 from config import Store
 from telegram_client import Telegram, TelegramError
 
 log = logging.getLogger("backupdrop")
 
-CAPTION_BUDGET = 1000  # Telegram allows 1024 characters in a caption; the client cuts at 1000
 SOURCES = {"drop": "Drag & drop", "job": "Χειροκίνητα", "schedule": "Πρόγραμμα", "command": "Εντολή Telegram"}
 
 
@@ -270,14 +270,14 @@ class Engine:
                 unchanged = bool(job.get("last_ok") and job.get("last_fingerprint") == scan.fingerprint)
             if unchanged and job.get("only_if_changed"):
                 if counts is None:
-                    scan.commit(now, full=True)  # remember it, so the next change is measured against this picture
+                    scan.commit(now, full=True, sent=False)  # remember it, so the next change is measured against this picture
                 run.update(check, "Δεν άλλαξε τίποτα από το τελευταίο backup", "skipped")
                 return {"ok": True, "skipped": True, "summary": "Καμία αλλαγή, δεν στάλθηκε τίποτα.", "bytes": 0, "parts": 0}, scan.fingerprint
 
             delta = bool(job.get("incremental")) and not first_run and path.is_dir() and scan.old_meta is not None \
                 and now - float(scan.old_meta.get("full_time") or 0) < ledger.FULL_EVERY
             if delta and counts["added"] + counts["modified"] == 0:
-                scan.commit(now, full=False)  # only deletions: nothing to upload, but the picture moves on
+                scan.commit(now, full=False, sent=False)  # only deletions: nothing to upload, but the picture moves on
                 run.update(check, f"Μόνο διαγραφές ({counts['removed']}): δεν υπάρχει τίποτα νέο να σταλεί", "skipped")
                 return {"ok": True, "skipped": True, "summary": f"Καμία νέα αλλαγή (🗑{counts['removed']}), δεν στάλθηκε τίποτα.", "bytes": 0, "parts": 0}, scan.fingerprint
 
@@ -351,34 +351,64 @@ class Engine:
         grand_total = sum(f.stat().st_size for f, _, _ in to_send) or 1  # all bytes of this task, for the overall percent
         change_totals = {"added": 0, "modified": 0, "removed": 0}
         last_request = 0.0
-        for file, display, scan in to_send:
-            info = self._describe(scan, delta, incremental)
+        for (file, display, scan), group in zip(to_send, groups):
             size = file.stat().st_size
             digest = packer.sha256_file(file) if size else ""
             parts = packer.plan_parts(file, self.part_size)  # byte ranges of the file itself: no second copy on disk
             if len(parts) > 1:
                 run.step("Μέρη", f"{display}: {len(parts)} μέρη (όριο Telegram 50 MB)", "ok")
-            for number, part in enumerate(parts, start=1):
-                title = f"Αποστολή {display}" + (f" ({number}/{len(parts)})" if len(parts) > 1 else "")
-                step = run.step(title, "0%")
-                caption, complete = self._caption(display, size, digest, number, len(parts), task, info)
-                if number == 1:
-                    info["caption_complete"] = complete
+            strip_root = len(group) == 1 and group[0].is_dir()
+            name = name_hint or (group[0].name if len(group) == 1 else f"{len(group)} στοιχεία")
+            card = self._card(task, scan, name, len(parts), size, digest, display, delta, strip_root)
+            started = time.monotonic()
+            header = None
+            if len(parts) > 1:  # one card for the whole backup; it is edited as the parts go up
+                header = self._quietly(lambda: tg.send_message(card.text("upload")[0]))
+            complete, first_message, number = True, header, 0
+            try:
+                for number, part in enumerate(parts, start=1):
+                    title = f"Αποστολή {display}" + (f" ({number}/{len(parts)})" if len(parts) > 1 else "")
+                    step = run.step(title, "0%")
+                    if len(parts) > 1:
+                        caption, quiet = card.part_caption(number), True
+                    else:  # a single file carries the whole card: one message, nothing else
+                        (caption, complete), quiet = card.text("done", limit=report.CAPTION_LIMIT), False
 
-                def progress(done: int, total: int, step=step, already=sent_bytes) -> None:
-                    percent = (done / total * 100) if total else 100
-                    run.update(step, f"{int(percent)}% · {packer.human(done)} / {packer.human(total)}")
-                    run.percent = min(99.0, (already + done) / grand_total * 100)
+                    def progress(done: int, total: int, step=step, already=sent_bytes) -> None:
+                        percent = (done / total * 100) if total else 100
+                        run.update(step, f"{int(percent)}% · {packer.human(done)} / {packer.human(total)}")
+                        run.percent = min(99.0, (already + done) / grand_total * 100)
 
-                wait = self.pause - (time.monotonic() - last_request)  # Telegram limits how fast a bot can write into one chat;
-                if last_request and wait > 0:                         # a long upload has already used up this time
-                    time.sleep(wait)
-                tg.send_document(part.path, caption=caption, filename=part.name, progress=progress, offset=part.offset, length=part.length)
-                last_request = time.monotonic()
-                sent_bytes += part.length
-                run.update(step, f"{packer.human(part.length)} ✓", "ok")
-                parts_total += 1
-            self._finish_changes(tg, display, scan, info, change_totals, full=not delta)
+                    wait = self.pause - (time.monotonic() - last_request)  # Telegram limits how fast a bot can write into one chat;
+                    if last_request and wait > 0:                         # a long upload has already used up this time
+                        time.sleep(wait)
+                    result = tg.send_document(part.path, caption=caption, filename=part.name, progress=progress,
+                                              offset=part.offset, length=part.length, silent=quiet, reply_to=header)
+                    last_request = time.monotonic()
+                    if first_message is None and isinstance(result, dict):
+                        first_message = result.get("message_id")
+                    sent_bytes += part.length
+                    run.update(step, f"{packer.human(part.length)} ✓", "ok")
+                    parts_total += 1
+                    if header and number < len(parts):
+                        self._quietly(lambda: tg.edit_message(header, card.text("upload", done=number)[0]))
+            except Exception as error:
+                reason = self._scrub(error)  # read now: the name `error` does not exist outside this block
+                if header:
+                    self._quietly(lambda: tg.edit_message(header, card.text("failed", done=max(number - 1, 0), error=reason)[0]))
+                raise
+            if header:
+                text, complete = card.text("done", elapsed=time.monotonic() - started)
+                self._quietly(lambda: tg.edit_message(header, text))
+            if not complete:
+                self._send_full_list(tg, card, scan, work_dir, strip_root, first_message)
+            if scan.counts():
+                for key in change_totals:
+                    change_totals[key] += scan.counts()[key]
+            try:
+                scan.commit(self._clock(), full=not delta)  # only now: every part is up
+            except Exception:
+                log.exception("could not save the picture of %s", display)
         run.percent = 100.0
         names = ", ".join(d for _, d, _ in to_send[:2]) + (f" και {len(to_send) - 2} ακόμα" if len(to_send) > 2 else "")
         summary = f"Στάλθηκαν {parts_total} αρχεία ({packer.human(sent_bytes)}): {names}"
@@ -393,75 +423,41 @@ class Engine:
             text += f" · παραλείφθηκαν {info['skipped']} (δεν διαβάζονται: {', '.join(info['skipped_names'][:3])})"
         return text
 
-    # ---------- what changed since the last backup ----------
-    def _describe(self, scan, delta: bool, incremental: bool) -> dict:
-        """The picture of the change for captions. Never fails the backup: without it there is simply no change list."""
-        info = {"ok": False, "diff": None, "header": "", "mode": ""}
+    # ---------- the messages ----------
+    def _card(self, task: Task, scan, name: str, parts: int, size: int, digest: str, display: str, delta: bool,
+              strip_root: bool) -> "report.Card":
+        """Never fails the backup: without the change list the card just has no «what changed» part."""
+        meta = scan.old_meta or {}
+        summary = None
         try:
-            info["diff"] = scan.diff()
-            info["header"] = packer.change_header(info["diff"], scan.since, scan.files)
-            if incremental:
-                if delta:
-                    full_at = time.strftime("%d/%m %H:%M", time.localtime(float(scan.old_meta.get("full_time") or 0)))
-                    info["mode"] = f"🧩 Μόνο αλλαγές (incremental) · βάση: πλήρες backup {full_at}"
-                else:
-                    info["mode"] = "📦 Πλήρες backup (βάση για τις επόμενες αλλαγές)"
-            info["ok"] = True
+            if scan.has_old:
+                summary = report.summarize(scan.changes(), strip_root)
         except Exception:
             log.exception("could not work out what changed")
-        return info
+        return report.Card(
+            name=name, nth=scan.next_number, when=self._clock(), size=size, parts=parts,
+            source=SOURCES.get(task.source, task.source), kind="changes" if delta else "full", files=scan.files, summary=summary,
+            previous=float(meta.get("sent_time") or meta.get("time") or 0) or None,
+            base=float(meta.get("full_time") or 0) or None, digest=digest, file_name=display)
 
-    def _finish_changes(self, tg, display: str, scan, info: dict, totals: dict, full: bool) -> None:
-        """After ALL parts of one item are sent: remember its picture for next time, and send the full list if the caption could not hold it."""
-        d = info["diff"] if info["ok"] else None
-        if d:
-            for key in totals:
-                totals[key] += d["counts"][key]
-            lines = packer.change_lines(d)
-            if lines and not info.get("caption_complete", True):
-                self._send_full_list(tg, display, info["header"], lines, sum(d["counts"].values()))
+    def _send_full_list(self, tg, card, scan, work_dir: Path, strip_root: bool, reply_to) -> None:
+        """One silent .txt with every changed file, instead of walls of text in the chat."""
+        def send() -> None:
+            work_dir.mkdir(parents=True, exist_ok=True)
+            slug = card.tag.lstrip("#")
+            target = report.write_full_list(work_dir / f"allages-{slug}.txt", f"{card.name} · Backup #{card.nth}",
+                                            scan.changes, strip_root)
+            tg.send_document(target, caption=f"{card.tag} · 📄 όλα τα αρχεία που άλλαξαν", silent=True, reply_to=reply_to)
+        self._quietly(send)
+
+    @staticmethod
+    def _quietly(action):
+        """The messages are a convenience: a failure there must never fail the backup itself."""
         try:
-            scan.commit(self._clock(), full=full)
-        except Exception:
-            log.exception("could not save the picture of %s", display)
-
-    @staticmethod
-    def _send_full_list(tg, display: str, header: str, lines: list, total: int) -> None:
-        """Telegram messages hold ~4000 characters: split, and stop after 3 messages."""
-        chunks, current = [], f"{display}\n{header}"
-        for line in lines:
-            if len(current) + 1 + len(line) > 3800:
-                chunks.append(current)
-                current = f"{display} (συνέχεια)"
-            current += "\n" + line
-        chunks.append(current)
-        if len(chunks) > 3 or total > len(lines):
-            chunks = chunks[:3]
-            chunks[-1] += "\n… (η λίστα κόπηκε, πολλές αλλαγές)"
-        for text in chunks:
-            try:
-                tg.send_message(text)
-            except TelegramError:
-                log.warning("full change list not sent")
-                return
-
-    @staticmethod
-    def _caption(display: str, size: int, digest: str, number: int, total: int, task: Task, info: Optional[dict] = None) -> tuple:
-        """The caption of one Telegram file (max 1000 characters). The change list sits on the first part; sha256 stays last."""
-        lines = [f"{display}", f"{packer.human(size)} · {time.strftime('%d/%m/%Y %H:%M')} · {SOURCES.get(task.source, task.source)}"]
-        if total > 1:
-            lines.append(f"Μέρος {number}/{total}")
-            if number == 1:
-                lines.append(f"Ένωση: cat {display}.0* > {display}")
-        tail = [f"sha256: {digest}"] if digest and number == total else []
-        complete = True
-        if info and info["ok"] and number == 1:
-            if info.get("mode"):
-                lines.append(info["mode"])
-            budget = CAPTION_BUDGET - len("\n".join(lines + tail)) - 1
-            block, complete = packer.fit_changes(info["header"], info["diff"], max(budget, 0))
-            lines.append(block)
-        return "\n".join(lines + tail), complete
+            return action()
+        except Exception as error:
+            log.warning("Telegram message not sent or updated: %s", type(error).__name__)
+            return None
 
 
 class Scheduler:

@@ -12,6 +12,9 @@ and the project uses [semantic versioning](https://semver.org/).
 - Incremental mode for folder jobs: only added and modified files are sent, with a full backup every 7 days.
 
 ### Changed
+- Telegram messages: one card per backup (number, type, date, size, previous backup, changes per folder, state) that is
+  updated while it uploads. Parts arrive silently under it. Technical files (.git, node_modules) are only counted.
+  The full list of changes is one text file instead of several long messages.
 - A scheduled run walks the folder once instead of three times, and decides what was already backed up from a per-source
   database (`manifests/*.db`) written only after a successful upload. Older JSON records are imported automatically.
 - Parts are uploaded as byte ranges of the archive; no second copy is written to disk.

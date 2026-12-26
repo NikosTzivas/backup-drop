@@ -144,14 +144,30 @@ class Scan:
             total += self._db.execute(f"SELECT COALESCE(SUM(n.size), 0) {sql}").fetchone()[0]
         return total
 
+    def changes(self) -> Iterator[tuple]:
+        """Every change as (kind, name), streamed and in name order per kind. Nothing if there was no backup before."""
+        if not self.has_old:
+            return
+        for kind, sql, column in (("added", _ADDED, "n.path"), ("modified", _MODIFIED, "n.path"), ("removed", _REMOVED, "o.path")):
+            for row in self._db.execute(f"SELECT {column} {sql} ORDER BY {column}"):
+                yield kind, row[0]
+
+    @property
+    def next_number(self) -> int:
+        """Which backup of this source is the one about to be sent (counted from when the app started counting)."""
+        return int((self.old_meta or {}).get("count") or 0) + 1
+
     # ---- ending ----
-    def commit(self, when: float, full: bool) -> None:
-        """The upload is complete: this picture becomes the ledger."""
+    def commit(self, when: float, full: bool, sent: bool = True) -> None:
+        """The upload is complete: this picture becomes the ledger. `sent=False`: nothing went to Telegram, do not count it."""
         if self._closed:
             return
         full_time = when if (full or not self.old_meta) else float(self.old_meta.get("full_time") or when)
+        count = self.next_number if sent else self.next_number - 1
+        sent_at = when if sent else float((self.old_meta or {}).get("sent_time") or (self.old_meta or {}).get("time") or when)
         self._db.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)",
-                             [("time", when), ("full_time", full_time), ("files", self.files), ("bytes", self.bytes)])
+                             [("time", when), ("full_time", full_time), ("files", self.files), ("bytes", self.bytes),
+                              ("count", count), ("sent_time", sent_at)])
         self._db.commit()
         self._close()
         os.replace(self._scratch, self._ledger)

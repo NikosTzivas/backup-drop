@@ -44,8 +44,10 @@ It is not a replacement for a proper backup system, see [Limitations](#limitatio
 - **Only the changes (optional).** Tick *Μόνο τα αρχεία που άλλαξαν* on a folder job and each run sends just the new and
   modified files in a `...-changes.zip`. The first backup, and one more every 7 days, is a full one. To restore, take the
   latest full backup and apply the `changes` zips after it, in order.
-- **Change notes.** Each upload says what is different from the previous one for the same source:
-  added, modified and removed files. If the list is too long for a caption, the rest follows as a message.
+- **One card per backup.** Name, number, first or full or changes only, size, previous backup, what changed per
+  folder, and a state that is updated while the upload runs. Parts arrive silently under the card. Technical files
+  (`.git`, `node_modules`) are only counted, and the full list of changes is attached as one text file. Tap the
+  card's hashtag to see everything that belongs to that backup.
 - **Telegram commands.** Write `/backup`, `/backup <name>`, `/list` or `/status` to your bot.
   Only the chat you configured is listened to.
 - **Join tab** (*Ένωση*). Put the downloaded parts back together. The app checks that no part is missing,

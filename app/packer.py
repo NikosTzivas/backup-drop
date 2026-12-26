@@ -84,41 +84,6 @@ def folder_stats(path: Path, time_limit: float = 2.0, skip_junk: bool = True) ->
     return {"files": files, "bytes": total, "truncated": False}
 
 
-def _counts(d: dict) -> dict:
-    """Totals per kind. The lists inside `d` may be cut (a first backup of a big folder has thousands of names)."""
-    return d.get("counts") or {key: len(d[key]) for key in ("added", "modified", "removed")}
-
-
-def change_lines(d: dict) -> list:
-    return [f"➕ {k}" for k in d["added"]] + [f"✏️ {k}" for k in d["modified"]] + [f"🗑 {k}" for k in d["removed"]]
-
-
-def change_header(d: Optional[dict], since: str, files: int) -> str:
-    """One line: first backup / nothing changed / counts."""
-    if d is None:
-        return f"🆕 Πρώτο backup αυτής της πηγής · {files} αρχεία"
-    c = _counts(d)
-    if not (c["added"] or c["modified"] or c["removed"]):
-        return f"✅ Καμία αλλαγή από το προηγούμενο backup ({since})"
-    return f"🔄 Από το προηγούμενο backup ({since}): ➕{c['added']} ✏️{c['modified']} 🗑{c['removed']}"
-
-
-def fit_changes(header: str, d: Optional[dict], budget: int) -> tuple:
-    """The header plus as many change lines as fit in `budget` characters. Returns (text, complete)."""
-    lines = change_lines(d) if d else []
-    total = sum(_counts(d).values()) if d else 0
-    reserve = 70  # room for the closing "… και N ακόμα" line
-    text = header
-    for index, line in enumerate(lines):
-        remaining = total - index
-        if len(text) + 1 + len(line) + (0 if remaining == 1 else reserve) > budget:
-            return text + f"\n… και {remaining} ακόμα (όλη η λίστα στο επόμενο μήνυμα)", False
-        text += "\n" + line
-    if total > len(lines):  # the list itself was cut when it was read
-        return text + f"\n… και {total - len(lines)} ακόμα (όλη η λίστα στο επόμενο μήνυμα)", False
-    return text, True
-
-
 def check_free_space(dest_dir: Path, needed: int, margin: int = 1024 ** 3) -> None:
     """The temporary zip lives on this Mac's disk until it is sent. Refuse early instead of filling the disk."""
     dest_dir.mkdir(parents=True, exist_ok=True)
