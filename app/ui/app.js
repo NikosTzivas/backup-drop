@@ -460,7 +460,7 @@
     const tg = s.telegram, eng = s.engine;
     let level = 'off', text, sub, mac = '', tgNode = '', moving = false;
     if (!tg.configured) { level = 'warn'; text = 'Δεν έχει ρυθμιστεί το Telegram'; sub = 'Βάλε το token και το Chat ID στις Ρυθμίσεις.'; tgNode = 'unknown'; }
-    else if (eng.busy) { level = 'ok'; text = 'Στέλνει στο Telegram…'; sub = `${eng.current.label} · ${Math.round(eng.current.percent)}%` + (eng.queued ? ` · σε ουρά: ${eng.queued}` : ''); mac = 'on'; tgNode = 'on'; moving = true; }
+    else if (eng.busy) { level = 'ok'; text = 'Στέλνει στο Telegram…'; sub = `${eng.current.label} · ${Math.round(eng.current.percent)}%` + (eng.current.uploading ? ` · ${etaText(eng.current)}` : '') + (eng.queued ? ` · σε ουρά: ${eng.queued}` : ''); mac = 'on'; tgNode = 'on'; moving = true; }
     else { level = 'ok'; text = 'Έτοιμο για αποστολή'; sub = `Chat ${tg.chat_id}` + (tg.commands.enabled ? ' · εντολές Telegram ενεργές' : ' · εντολές Telegram κλειστές'); mac = 'on'; tgNode = 'on'; }
     $('placeText').textContent = text;
     $('placeSub').textContent = sub;
@@ -471,6 +471,15 @@
     $('btnGoSettings').hidden = tg.configured;
   }
 
+  // «απομένουν ~1 ώρ. 5 λεπτά · 2.1 MB/s», from the numbers the engine measures
+  function etaText(cur) {
+    if (cur.eta === null || cur.eta === undefined || !cur.speed) return 'υπολογίζω τον χρόνο…';
+    const s = Math.round(cur.eta);
+    const left = s < 60 ? `${s} δευτ.` : s < 3600 ? `${Math.floor(s / 60)} λεπτά` : `${Math.floor(s / 3600)} ώρ. ${Math.floor((s % 3600) / 60)} λεπτά`;
+    const speed = cur.speed >= 1048576 ? `${(cur.speed / 1048576).toFixed(1)} MB/s` : `${Math.round(cur.speed / 1024)} KB/s`;
+    return `απομένουν ~${left} · ${speed}`;
+  }
+
   function renderActivity(eng) {
     const cur = eng.current, last = eng.last;
     const steps = cur ? cur.steps : last ? last.steps : [];
@@ -478,7 +487,7 @@
     $('actEmpty').hidden = Boolean(cur || last);
     if (cur) {
       $('actTitle').textContent = 'Αποστολή: ' + cur.label;
-      $('actDesc').textContent = cur.source + (eng.queued ? ` · σε ουρά: ${eng.queued}` : '');
+      $('actDesc').textContent = cur.source + (cur.uploading ? ` · ${etaText(cur)}` : '') + (eng.queued ? ` · σε ουρά: ${eng.queued}` : '');
       $('actTimer').textContent = duration(Date.now() - cur.started * 1000) || '0 s';
       $('actTimer').className = 'chip info';
       bar.hidden = false; bar.className = 'bar live';
@@ -679,6 +688,7 @@
     if (!r || !r.telegram) return;
     $('sChat').value = r.telegram.chat_id || '';
     $('sCommands').checked = Boolean(r.telegram.commands_enabled);
+    if (r.upload_workers) $('sWorkers').value = String(r.upload_workers);
     if (r.app) {
       $('aLogin').checked = Boolean(r.app.launch_at_login); $('aKeep').checked = Boolean(r.app.keep_running);
       window.__bdLinux = r.app.platform !== 'mac';
@@ -706,6 +716,11 @@
     setMsg('appMsg', r.app.launch_at_login ? (window.__bdLinux ? 'Θα ξεκινά μόνο του όταν μπαίνεις στο σύστημα.' : 'Θα ξεκινά μόνο του όταν ανοίγεις τον Mac.') : 'Αποθηκεύτηκε.', 'ok');
     setTimeout(() => setMsg('appMsg', ''), 3000);
   }
+  $('sWorkers').addEventListener('change', async () => {
+    const r = await call('upload_workers_save', Number($('sWorkers').value));
+    setMsg('workersMsg', r.ok ? 'Αποθηκεύτηκε. Ισχύει από το επόμενο αρχείο.' : r.error, r.ok ? 'ok' : 'bad');
+    setTimeout(() => setMsg('workersMsg', ''), 3000);
+  });
   $('aLogin').addEventListener('change', () => saveApp('login'));
   $('aKeep').addEventListener('change', () => saveApp('keep'));
   $('sSave').addEventListener('click', async () => {

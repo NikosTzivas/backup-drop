@@ -2,6 +2,7 @@ import hashlib
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -12,6 +13,8 @@ sys.path.insert(0, str(HERE))
 
 import ledger  # noqa: E402
 import packer  # noqa: E402
+import report  # noqa: E402
+import uploader  # noqa: E402
 from commands import Commander, CommandListener  # noqa: E402
 from config import ConfigError, Store  # noqa: E402
 from engine import Engine, Scheduler  # noqa: E402
@@ -46,6 +49,7 @@ class Base(unittest.TestCase):
         self.store = Store(self.state / "config.json")
         self.store.set_telegram(TOKEN, CHAT, True)
         self.store._data["settings"]["api_base"] = self.fake.url
+        self.store._data["settings"]["upload_workers"] = 1  # in-order uploads; ParallelTests raises it
         self.clock = [1_000_000.0]
         self.engine = Engine(self.store, self.state, pause_between_parts=0, clock=lambda: self.clock[0])
 
@@ -668,6 +672,108 @@ class AlreadyBackedUpTests(Base):
         job = self.store.add_job({"name": "proj", "path": str(src), "interval_min": 60})
         self.run_job(job)
         self.assertEqual([p.name for p in (self.state / "manifests").glob("*.*.db")], [])
+
+
+class ParallelTests(Base):
+    def big(self, size=6500):
+        f = self.root / "big.bin"; f.write_bytes(os.urandom(size))
+        self.engine.part_size = 1000
+        self.store.set_upload_workers(3)
+        return f
+
+    def run_big(self, f):
+        from engine import Task
+        return self.engine.run_task(Task("paths", "drop", "big", paths=[str(f)]))
+
+    def test_parts_overlap_and_all_arrive_intact(self):
+        f = self.big()
+        data = f.read_bytes()
+        real = self.engine._factory
+        lock, active, peak = threading.Lock(), [0], [0]
+
+        def factory():
+            tg = real()
+            send = tg.send_document
+
+            def slow(path, **kw):
+                with lock:
+                    active[0] += 1
+                    peak[0] = max(peak[0], active[0])
+                time.sleep(0.1)
+                try:
+                    return send(path, **kw)
+                finally:
+                    with lock:
+                        active[0] -= 1
+            tg.send_document = slow
+            return tg
+        self.engine._factory = factory
+        r = self.run_big(f)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["parts"], 7)
+        self.assertEqual(peak[0], 3, "never more than the chosen number at once")
+        got = {d["filename"]: d["sha256"] for d in self.fake.documents}
+        want = {f"big.bin.{i + 1:03d}": hashlib.sha256(data[i * 1000:(i + 1) * 1000]).hexdigest() for i in range(7)}
+        self.assertEqual(got, want)
+        self.assertTrue(all(s["status"] == "ok" for s in self.engine.status()["last"]["steps"]))
+
+    def test_one_failed_part_stops_the_rest_and_keeps_no_record(self):
+        f = self.big()
+        real = self.engine._factory
+
+        def factory():
+            tg = real()
+            send = tg.send_document
+
+            def flaky(path, **kw):
+                if kw.get("filename", "").endswith(".002"):
+                    raise TelegramError("down", fatal=True)
+                time.sleep(0.2)
+                return send(path, **kw)
+            tg.send_document = flaky
+            return tg
+        self.engine._factory = factory
+        r = self.run_big(f)
+        self.assertFalse(r["ok"])
+        self.assertLess(len(self.fake.documents), 6, "no new parts start after a failure")
+        self.assertIn("ΔΕΝ είναι πλήρες", self.fake.messages[-1]["text"])
+        self.assertEqual(list((self.state / "manifests").glob("*.db")), [])
+        self.assertEqual([t.name for t in threading.enumerate() if t.name.startswith("upload-")], [])
+
+
+class UploaderTests(unittest.TestCase):
+    def test_too_many_requests_lowers_the_number_of_parallel_uploads(self):
+        lock, active, after = threading.Lock(), [0], []
+        throttled = [0]
+
+        def send(index, item, check):
+            with lock:
+                active[0] += 1
+                if index >= 4:
+                    after.append(active[0])
+            time.sleep(0.05)
+            if index == 0:
+                throttled[0] += 1
+            with lock:
+                active[0] -= 1
+        uploader.send_all(list(range(10)), send, workers=3, pause=0, stop=threading.Event(), throttled=lambda: throttled[0])
+        self.assertTrue(after and max(after) <= 2, after)
+
+    def test_time_left_needs_a_few_seconds_then_follows_the_speed(self):
+        now = [0.0]
+        meter = uploader.Meter(clock=lambda: now[0])
+        meter.add(1000)
+        now[0] = 1.0
+        self.assertIsNone(meter.rate())
+        now[0] = 10.0
+        meter.add(1000)
+        self.assertEqual(meter.rate(), 200.0)
+
+    def test_card_shows_the_estimate(self):
+        card = report.Card(name="x", nth=1, when=0, size=10, parts=2, source="s", kind="full", files=1, summary=None)
+        self.assertIn("Υπολογίζω", card.text("upload")[0])
+        self.assertIn("Απομένουν περίπου 2 λεπτά", card.text("upload", eta=125, speed=2 * 1024 * 1024)[0])
+        self.assertNotIn("Απομένουν", card.text("done")[0])
 
 
 class JoinPartsTests(Base):

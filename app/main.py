@@ -149,7 +149,8 @@ class Api:
     # ---------- telegram ----------
     @safe
     def settings(self):
-        return {"telegram": self._store.public_telegram(), "app": self._app_state(), "version": VERSION}
+        return {"telegram": self._store.public_telegram(), "app": self._app_state(), "version": VERSION,
+                "upload_workers": self._store.upload_workers()}
 
     def _app_state(self) -> dict:
         tray_obj = getattr(self, "_tray", None)
@@ -177,6 +178,11 @@ class Api:
     @safe
     def settings_save(self, values):
         self._store.set_telegram(values.get("token"), values.get("chat_id"), values.get("commands_enabled"))
+        return {"ok": True}
+
+    @safe
+    def upload_workers_save(self, number):
+        self._store.set_upload_workers(number)
         return {"ok": True}
 
     @safe

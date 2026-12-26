@@ -103,19 +103,22 @@ class Telegram:
         self._sleep = sleep
         self._timeout = timeout
         self._local = threading.local()  # a requests.Session is not meant to be shared between threads
+        self._sessions: list = []
+        self.throttled = 0  # how many times Telegram answered «too many requests»
 
     # ---------- helpers ----------
     def _post(self, url: str, **kwargs) -> requests.Response:
         session = getattr(self._local, "session", None)
         if session is None:
             session = self._local.session = requests.Session()
+            self._sessions.append(session)
         return session.post(url, **kwargs)
 
     def close(self) -> None:
-        session = getattr(self._local, "session", None)
-        if session is not None:
-            session.close()
-            self._local.session = None
+        """Close the connections of every thread that used this client."""
+        while self._sessions:
+            self._sessions.pop().close()
+        self._local = threading.local()
 
     def scrub(self, text: object) -> str:
         out = str(text)
@@ -145,6 +148,7 @@ class Telegram:
         if code == 403:
             raise TelegramError(f"Το bot δεν έχει δικαίωμα να γράψει εκεί ({description}). Άνοιξε το bot στο Telegram και πάτα Start.", fatal=True, code=code)
         if code == 429:
+            self.throttled += 1
             raise TelegramError("Το Telegram ζητά να περιμένουμε (πολλά αιτήματα).", retry_after=float(retry_after or 5), code=code)
         if code == 409:
             raise TelegramError("Κάτι άλλο διαβάζει ήδη τα μηνύματα του bot (409). Απενεργοποίησε προσωρινά «Δέχεται εντολές» και ξαναδοκίμασε.", fatal=True, code=code)

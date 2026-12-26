@@ -116,7 +116,7 @@ class ApiContractTests(unittest.TestCase):
     def test_private_methods_are_not_part_of_the_public_surface(self):
         public = {n for n in dir(self.api) if not n.startswith("_") and callable(getattr(self.api, n))}
         self.assertNotIn("_window", public)
-        self.assertEqual(public, {"status", "log", "open_logs", "settings", "settings_save", "telegram_test", "telegram_find_chat",
+        self.assertEqual(public, {"status", "log", "open_logs", "settings", "settings_save", "upload_workers_save", "telegram_test", "telegram_find_chat",
                                   "app_settings_save", "inspect_paths", "folder_info", "pick_files", "pick_folder", "send_items", "job_add", "job_update",
                                   "job_delete", "job_run", "run_all", "join_inspect", "join_pick", "join_start", "join_status", "reveal"})
 

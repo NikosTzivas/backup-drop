@@ -45,7 +45,7 @@ def default_log_dir() -> Path:
 
 DEFAULTS: dict[str, Any] = {
     "telegram": {"token": "", "chat_id": "", "commands_enabled": True},
-    "settings": {"skip_junk": True, "api_base": DEFAULT_API_BASE, "keep_running": False},
+    "settings": {"skip_junk": True, "api_base": DEFAULT_API_BASE, "keep_running": False, "upload_workers": 3},
     "jobs": [],
 }
 
@@ -118,6 +118,25 @@ class Store:
     def set_keep_running(self, value: bool) -> None:
         with self._lock:
             self._data["settings"]["keep_running"] = bool(value)
+            self._save()
+
+    def upload_workers(self) -> int:
+        """How many parts of a big file are uploaded at the same time (1 to 4)."""
+        with self._lock:
+            try:
+                return max(1, min(4, int(self._data["settings"].get("upload_workers", 3))))
+            except (TypeError, ValueError):
+                return 3
+
+    def set_upload_workers(self, value) -> None:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            raise ConfigError("Ο αριθμός των παράλληλων uploads πρέπει να είναι από 1 έως 4.")
+        if not 1 <= number <= 4:
+            raise ConfigError("Ο αριθμός των παράλληλων uploads πρέπει να είναι από 1 έως 4.")
+        with self._lock:
+            self._data["settings"]["upload_workers"] = number
             self._save()
 
     def public_telegram(self) -> dict:

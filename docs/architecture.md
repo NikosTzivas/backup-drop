@@ -34,6 +34,7 @@ flowchart TB
 | --- | --- |
 | `main.py` | Creates the window, exposes `Api` to JavaScript, serves the UI files from a local HTTP server, handles show/hide and quit |
 | `engine.py` | A single worker thread takes tasks from a queue. Sends and updates the messages, records history. Also contains `Scheduler` |
+| `uploader.py` | Uploads the parts of a file a few at a time, stops them all on a failure, measures speed for the time estimate |
 | `report.py` | The text of the backup card, the part captions and the list of changed files |
 | `packer.py` | Zips folders (or just the changed files), plans the 49 MiB parts, joins parts |
 | `ledger.py` | One walk per run. A SQLite file per source records what the last good backup looked like; added/modified/removed are SQL queries |

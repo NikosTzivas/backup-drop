@@ -162,6 +162,14 @@ try{document.documentElement.dataset.glass=localStorage.getItem("bdrop-glass")==
           <div class="card-h"><div><h2>Σχετικά</h2><p class="hint" id="aboutLine">Backup Drop · MIT License</p></div></div>
         </section>
 
+        <section class="card">
+          <div class="card-h"><div><h2>Ταχύτητα</h2><p class="hint">Πόσα κομμάτια ενός μεγάλου αρχείου ανεβαίνουν μαζί</p></div></div>
+          <div class="field"><label for="sWorkers">Παράλληλα uploads</label>
+            <select id="sWorkers" class="input"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></div>
+          <p class="note">Βοηθά όταν μία σύνδεση δεν γεμίζει τη γραμμή σου. Αν το upload του internet σου είναι ήδη γεμάτο, δεν θα κερδίσεις χρόνο.</p>
+          <p class="form-msg" id="workersMsg"></p>
+        </section>
+
         <section class="card help">
             <div class="card-h"><div><h2>Εντολές από το Telegram</h2><p class="hint">Γράψε στο bot σου, από το chat που έχεις ορίσει</p></div><span id="cmdChip" class="chip"></span></div>
             <ol class="howto">

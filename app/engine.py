@@ -21,6 +21,7 @@ from typing import Callable, Optional
 import ledger
 import packer
 import report
+import uploader
 from config import Store
 from telegram_client import Telegram, TelegramError
 
@@ -48,12 +49,15 @@ class RunLog:
         self.started = time.time()
         self.steps: list[dict] = []
         self.percent = 0.0
+        self.eta: Optional[float] = None    # seconds left, None while unknown
+        self.speed: Optional[float] = None  # bytes per second
+        self.uploading = False
         self._lock = threading.Lock()
 
-    def step(self, title: str, detail: str = "", status: str = "run") -> dict:
+    def step(self, title: str, detail: str = "", status: str = "run", parallel: bool = False) -> dict:
         with self._lock:
             for earlier in self.steps:
-                if earlier["status"] == "run":
+                if earlier["status"] == "run" and not parallel:
                     earlier["status"] = "ok"
             entry = {"id": len(self.steps) + 1, "title": title, "detail": detail, "status": status}
             self.steps.append(entry)
@@ -70,7 +74,8 @@ class RunLog:
         with self._lock:
             return {
                 "id": self.task.id, "label": self.task.label, "source": SOURCES.get(self.task.source, self.task.source),
-                "started": self.started, "percent": round(self.percent, 1), "steps": [dict(s) for s in self.steps],
+                "started": self.started, "percent": round(self.percent, 1),
+                "uploading": self.uploading, "eta": self.eta, "speed": self.speed, "steps": [dict(s) for s in self.steps],
             }
 
 
@@ -242,11 +247,12 @@ class Engine:
 
     def _fail(self, run: RunLog, message: str) -> None:
         with run._lock:
-            for step in run.steps:
-                if step["status"] == "run":
+            running = [step for step in run.steps if step["status"] == "run"]
+            if running:  # several parts may have been going up at once
+                for step in running:
                     step["status"] = "failed"
                     step["detail"] = message
-                    return
+                return
         run.step("Σφάλμα", message, "failed")
 
     # ---------- job ----------
@@ -350,13 +356,15 @@ class Engine:
         sent_bytes = parts_total = 0
         grand_total = sum(f.stat().st_size for f, _, _ in to_send) or 1  # all bytes of this task, for the overall percent
         change_totals = {"added": 0, "modified": 0, "removed": 0}
-        last_request = 0.0
+        meter = uploader.Meter()
+        run.uploading = True
         for (file, display, scan), group in zip(to_send, groups):
             size = file.stat().st_size
             digest = packer.sha256_file(file) if size else ""
             parts = packer.plan_parts(file, self.part_size)  # byte ranges of the file itself: no second copy on disk
+            workers = min(self.store.upload_workers(), len(parts))
             if len(parts) > 1:
-                run.step("Μέρη", f"{display}: {len(parts)} μέρη (όριο Telegram 50 MB)", "ok")
+                run.step("Μέρη", f"{display}: {len(parts)} μέρη (όριο Telegram 50 MB), {workers} μαζί", "ok")
             strip_root = len(group) == 1 and group[0].is_dir()
             name = name_hint or (group[0].name if len(group) == 1 else f"{len(group)} στοιχεία")
             card = self._card(task, scan, name, len(parts), size, digest, display, delta, strip_root)
@@ -364,39 +372,70 @@ class Engine:
             header = None
             if len(parts) > 1:  # one card for the whole backup; it is edited as the parts go up
                 header = self._quietly(lambda: tg.send_message(card.text("upload")[0]))
-            complete, first_message, number = True, header, 0
+            complete, first_message = True, header
+            if len(parts) == 1:  # a single file carries the whole card: one message, nothing else
+                single_caption, complete = card.text("done", limit=report.CAPTION_LIMIT)
+            progress_by_part = [0] * len(parts)
+            steps: dict = {}
+            finished: list = []
+            last_edit = time.monotonic()
+
+            def send(index: int, part, check, card=card, parts=parts, header=header, progress_by_part=progress_by_part, steps=steps):
+                number = index + 1
+                title = f"Αποστολή {card.file_name}" + (f" ({number}/{len(parts)})" if len(parts) > 1 else "")
+                step = steps[index] = run.step(title, "0%", parallel=True)
+
+                def progress(done: int, total: int) -> None:
+                    check()
+                    meter.add(done - progress_by_part[index])
+                    progress_by_part[index] = done
+                    run.update(step, f"{int(done / total * 100) if total else 100}% · {packer.human(done)} / {packer.human(total)}")
+
+                alone = len(parts) == 1
+                return tg.send_document(part.path, caption=single_caption if alone else card.part_caption(number), filename=part.name,
+                                        progress=progress, offset=part.offset, length=part.length, silent=not alone, reply_to=header)
+
+            def estimate(before=sent_bytes, progress_by_part=progress_by_part) -> None:
+                done = before + sum(progress_by_part)
+                run.percent = min(99.0, done / grand_total * 100)
+                run.speed = meter.rate()
+                run.eta = (grand_total - done) / run.speed if run.speed else None
+
+            def edit_card(card=card, header=header, finished=finished) -> None:
+                nonlocal last_edit
+                last_edit = time.monotonic()
+                self._quietly(lambda: tg.edit_message(header, card.text("upload", done=len(finished), eta=run.eta, speed=run.speed)[0]))
+
+            def tick(header=header) -> None:
+                estimate()
+                if header and time.monotonic() - last_edit >= 30:
+                    edit_card()
+
+            def on_done(index: int, result, parts=parts, header=header, steps=steps, finished=finished,
+                        progress_by_part=progress_by_part) -> None:
+                nonlocal first_message, parts_total
+                meter.add(parts[index].length - progress_by_part[index])
+                progress_by_part[index] = parts[index].length
+                run.update(steps[index], f"{packer.human(parts[index].length)} ✓", "ok")
+                finished.append(index)
+                parts_total += 1
+                if first_message is None and isinstance(result, dict):
+                    first_message = result.get("message_id")
+                estimate()
+                if header and len(finished) < len(parts) and time.monotonic() - last_edit >= 5:
+                    edit_card()
+
             try:
-                for number, part in enumerate(parts, start=1):
-                    title = f"Αποστολή {display}" + (f" ({number}/{len(parts)})" if len(parts) > 1 else "")
-                    step = run.step(title, "0%")
-                    if len(parts) > 1:
-                        caption, quiet = card.part_caption(number), True
-                    else:  # a single file carries the whole card: one message, nothing else
-                        (caption, complete), quiet = card.text("done", limit=report.CAPTION_LIMIT), False
-
-                    def progress(done: int, total: int, step=step, already=sent_bytes) -> None:
-                        percent = (done / total * 100) if total else 100
-                        run.update(step, f"{int(percent)}% · {packer.human(done)} / {packer.human(total)}")
-                        run.percent = min(99.0, (already + done) / grand_total * 100)
-
-                    wait = self.pause - (time.monotonic() - last_request)  # Telegram limits how fast a bot can write into one chat;
-                    if last_request and wait > 0:                         # a long upload has already used up this time
-                        time.sleep(wait)
-                    result = tg.send_document(part.path, caption=caption, filename=part.name, progress=progress,
-                                              offset=part.offset, length=part.length, silent=quiet, reply_to=header)
-                    last_request = time.monotonic()
-                    if first_message is None and isinstance(result, dict):
-                        first_message = result.get("message_id")
-                    sent_bytes += part.length
-                    run.update(step, f"{packer.human(part.length)} ✓", "ok")
-                    parts_total += 1
-                    if header and number < len(parts):
-                        self._quietly(lambda: tg.edit_message(header, card.text("upload", done=number)[0]))
+                uploader.send_all(parts, send, workers=workers, pause=self.pause, stop=self._stop,
+                                  throttled=lambda: getattr(tg, "throttled", 0), on_done=on_done, tick=tick)
             except Exception as error:
-                reason = self._scrub(error)  # read now: the name `error` does not exist outside this block
+                reason = "Το app έκλεισε." if isinstance(error, uploader.Aborted) else self._scrub(error)
                 if header:
-                    self._quietly(lambda: tg.edit_message(header, card.text("failed", done=max(number - 1, 0), error=reason)[0]))
+                    self._quietly(lambda: tg.edit_message(header, card.text("failed", done=len(finished), error=reason)[0]))
+                if isinstance(error, uploader.Aborted):
+                    raise packer.PackError(reason) from None
                 raise
+            sent_bytes += size
             if header:
                 text, complete = card.text("done", elapsed=time.monotonic() - started)
                 self._quietly(lambda: tg.edit_message(header, text))
@@ -409,7 +448,7 @@ class Engine:
                 scan.commit(self._clock(), full=not delta)  # only now: every part is up
             except Exception:
                 log.exception("could not save the picture of %s", display)
-        run.percent = 100.0
+        run.percent, run.uploading, run.eta, run.speed = 100.0, False, None, None
         names = ", ".join(d for _, d, _ in to_send[:2]) + (f" και {len(to_send) - 2} ακόμα" if len(to_send) > 2 else "")
         summary = f"Στάλθηκαν {parts_total} αρχεία ({packer.human(sent_bytes)}): {names}"
         if any(change_totals.values()):

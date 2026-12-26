@@ -38,6 +38,8 @@ It is not a replacement for a proper backup system, see [Limitations](#limitatio
 - **Drag and drop.** Drop files or folders on the window. Folders are zipped automatically.
 - **Large files.** Telegram bots can upload at most 50 MB per file, so bigger archives are cut into 49 MiB
   parts (`name.zip.001`, `name.zip.002`, ...). The last part carries a `sha256` of the whole file.
+- **Parallel uploads and time left.** Parts upload three at a time (1 to 4 in Settings), and the window and the
+  Telegram card show the speed and an estimate of the time left.
 - **Scheduled backups.** Add a file or folder, choose an interval (or none), and it runs by itself.
   With *only if changed* on, nothing is sent when nothing changed. The app keeps a record of what it already sent
   (a small database per source), so it also knows not to resend unchanged files after a failed attempt or an edit of the job.

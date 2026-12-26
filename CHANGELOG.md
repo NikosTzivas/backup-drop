@@ -5,6 +5,11 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Upload speed
+- Parts of a big file upload in parallel (3 at a time by default, 1 to 4 in Settings). Fewer if Telegram answers «too many requests».
+- Live estimate of the time left and the upload speed, in the window and on the Telegram card.
+- Parts may now arrive in the chat out of order; their names keep the numbering, so joining them works as before.
+
 ### Added
 - Windows 10 and 11 support: installer (`scripts/install-windows.ps1`), tray icon, start at login, Explorer integration.
 - CI runs the tests on Windows as well.

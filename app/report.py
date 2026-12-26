@@ -143,7 +143,8 @@ class Card:
                     f"(ή: cat {self.file_name}.0* > {self.file_name})")
         return ""
 
-    def text(self, state: str, *, done: int = 0, elapsed: float = 0.0, error: str = "", limit: int = 3800) -> tuple:
+    def text(self, state: str, *, done: int = 0, elapsed: float = 0.0, error: str = "", limit: int = 3800,
+             eta: Optional[float] = None, speed: Optional[float] = None) -> tuple:
         """state: "upload" | "done" | "failed". Returns (text, change list complete)."""
         icon = {"upload": "⏳", "done": "✅", "failed": "❌"}[state]
         status = {"upload": f"ανεβαίνει {done}/{self.parts}", "done": "ολοκληρώθηκε", "failed": "ΑΠΕΤΥΧΕ"}[state]
@@ -155,6 +156,9 @@ class Card:
             head.append(f"⏮ Προηγούμενο: {time.strftime('%d/%m %H:%M', time.localtime(self.previous))} ({ago(self.when - self.previous)})")
         if state == "done" and self.parts > 1:
             head.append(f"⏱ Διάρκεια: {took(elapsed)}")
+        if state == "upload":
+            head.append(f"⏱ Απομένουν περίπου {took(eta)} · {packer.human(speed)}/s" if eta is not None and speed
+                        else "⏱ Υπολογίζω τον χρόνο…")
         tail = [""]
         if state == "upload":
             tail.append("Αν δεν γράψει ✅, το backup δεν είναι πλήρες.")
