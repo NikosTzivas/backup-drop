@@ -113,11 +113,23 @@ class ApiContractTests(unittest.TestCase):
         self.assertFalse(self.api.run_all()["ok"])
         self.assertFalse(self.api.telegram_test()["ok"])
 
+    def test_many_items_become_one_backup_each(self):
+        for name in ("a/docs", "b/docs", "c"):
+            (self.root / name).mkdir(parents=True)
+        paths = [str(self.root / n) for n in ("a/docs", "b/docs", "c")]
+        values = {"name": "", "path": "", "interval_min": 720, "incremental": True}
+        r = self.api.job_add_many(paths, values)
+        self.assertEqual((r["ok"], r["added"], r["skipped"]), (True, 3, []))
+        jobs = self.api.status()["jobs"]
+        self.assertEqual([j["name"] for j in jobs], ["docs", "docs (2)", "c"])
+        self.assertTrue(all(j["interval_min"] == 720 and j["incremental"] for j in jobs))
+        self.assertEqual(self.api.job_add_many(paths[:1], values)["skipped"], ["docs"])
+
     def test_private_methods_are_not_part_of_the_public_surface(self):
         public = {n for n in dir(self.api) if not n.startswith("_") and callable(getattr(self.api, n))}
         self.assertNotIn("_window", public)
         self.assertEqual(public, {"status", "log", "open_logs", "settings", "settings_save", "upload_workers_save", "storage_usage", "storage_clean", "telegram_test", "telegram_find_chat",
-                                  "app_settings_save", "inspect_paths", "folder_info", "pick_files", "pick_folder", "send_items", "job_add", "job_update",
+                                  "app_settings_save", "inspect_paths", "folder_info", "pick_files", "pick_folder", "send_items", "job_add", "job_add_many", "job_update",
                                   "job_delete", "job_run", "run_all", "join_inspect", "join_pick", "join_start", "join_status", "reveal"})
 
     def test_log_scrubs_tokens_even_inside_a_traceback(self):

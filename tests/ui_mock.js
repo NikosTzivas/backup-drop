@@ -24,6 +24,7 @@
     pick_folder: async () => ({ ok: true, items: [{ path: '/Users/alex/Projects/thesis/', name: 'thesis', kind: 'folder', size: null }] }),
     send_items: async (paths, zip) => { M.calls.push(['send_items', paths, zip]); return { ok: true, queued: 1 }; },
     run_all: async () => { M.calls.push(['run_all']); return { ok: true }; },
+    job_add_many: async (paths, j) => { M.calls.push(['job_add_many', paths, j]); return { ok: true, added: paths.length, skipped: [] }; },
     job_add: async (j) => {
       M.calls.push(['job_add', j]);
       if (!j.name.trim()) return { ok: false, error: 'Δώσε ένα όνομα στο backup.' };

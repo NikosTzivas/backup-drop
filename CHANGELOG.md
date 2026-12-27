@@ -5,6 +5,10 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Choosing several items
+- Folders can be picked many at a time, like files.
+- In the automatic backups form, several chosen items become one backup each, with the same options.
+
 ### Status on the icon
 - The menu bar icon shows the percent and the time left while the window is closed; its menu shows what is uploading, the speed and the queue.
 - The window says that the time left covers only the current backup when more are waiting.

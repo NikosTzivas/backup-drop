@@ -642,16 +642,40 @@
     if (everySel.value === 'custom') return parseInt($('fCustom').value, 10) || null;
     return everySel.value ? parseInt(everySel.value, 10) : null;
   }
+  let picked = [];  // several items chosen for new automatic backups: [{ path, name }]
+  function showPicked() {
+    const many = picked.length > 1, list = $('fPicked');
+    list.textContent = ''; list.hidden = !many;
+    $('fPath').readOnly = many; $('fName').disabled = many;
+    $('fName').placeholder = many ? 'Κάθε ένα παίρνει το όνομά του' : 'π.χ. Project';
+    if (!editingId) $('fSave').querySelector('.lbl').textContent = many ? `Προσθήκη (${picked.length})` : 'Προσθήκη';
+    if (!many) return;
+    $('fPath').value = `${picked.length} επιλεγμένα`; $('fName').value = '';
+    picked.forEach((item, index) => {
+      const li = h('li'), remove = h('button', 'btn small', '×');
+      remove.title = 'Αφαίρεση'; remove.type = 'button';
+      remove.addEventListener('click', () => {
+        picked.splice(index, 1);
+        if (picked.length === 1) { $('fPath').value = picked[0].path; $('fName').value = picked[0].name; }
+        showPicked();
+      });
+      li.append(h('span', 'mono', item.path), remove);
+      list.append(li);
+    });
+  }
   function resetForm() {
     editingId = '';
+    picked = [];
     $('fName').value = ''; $('fPath').value = ''; everySel.value = '60'; $('fCustom').value = ''; $('fCustom').hidden = true; $('fChanged').checked = true; $('fIncr').checked = false;
     $('formTitle').textContent = 'Νέο backup';
     $('fSave').querySelector('.lbl').textContent = 'Προσθήκη';
     $('fCancel').hidden = true;
     setMsg('formMsg', '');
+    showPicked();
   }
   function startEdit(j) {
     editingId = j.id;
+    picked = []; showPicked();
     $('fName').value = j.name; $('fPath').value = j.path; $('fChanged').checked = Boolean(j.only_if_changed); $('fIncr').checked = Boolean(j.incremental);
     const known = Array.from(everySel.options).some((o) => o.value === String(j.interval_min || ''));
     everySel.value = known ? String(j.interval_min || '') : 'custom';
@@ -665,20 +689,32 @@
   $('fCancel').addEventListener('click', resetForm);
   async function pickInto(kind) {
     const r = await call(kind === 'folder' ? 'pick_folder' : 'pick_files');
-    if (r && r.ok && r.items && r.items[0]) {
-      $('fPath').value = r.items[0].path.replace(/(.)\/$/, '$1');
-      if (!$('fName').value.trim()) $('fName').value = r.items[0].name;
+    if (!r || !r.ok || !r.items || !r.items[0]) return;
+    const items = r.items.map((x) => ({ path: x.path.replace(/(.)\/$/, '$1'), name: x.name }));
+    if (editingId) {  // an existing backup has one path
+      $('fPath').value = items[0].path;
+      if (items.length > 1) setMsg('formMsg', 'Στην επεξεργασία κρατάω μόνο το πρώτο.', 'bad');
+      return;
     }
+    items.forEach((item) => { if (!picked.some((x) => x.path === item.path)) picked.push(item); });  // folders, then files too
+    if (picked.length === 1) {
+      $('fPath').value = picked[0].path;
+      if (!$('fName').value.trim()) $('fName').value = picked[0].name;
+    }
+    showPicked();
   }
+  $('fPath').addEventListener('input', () => { picked = []; });
   $('fPickFolder').addEventListener('click', () => pickInto('folder'));
   $('fPickFile').addEventListener('click', () => pickInto('file'));
   $('fSave').addEventListener('click', async () => {
     const payload = { name: $('fName').value, path: $('fPath').value, interval_min: intervalValue(), only_if_changed: $('fChanged').checked, incremental: $('fIncr').checked };
-    const r = editingId ? await call('job_update', editingId, payload) : await call('job_add', payload);
+    const many = !editingId && picked.length > 1;
+    const r = editingId ? await call('job_update', editingId, payload)
+      : many ? await call('job_add_many', picked.map((x) => x.path), payload) : await call('job_add', payload);
     if (!r.ok) { setMsg('formMsg', r.error, 'bad'); return; }
     resetForm();
-    setMsg('formMsg', 'Αποθηκεύτηκε.', 'ok');
-    setTimeout(() => setMsg('formMsg', ''), 2500);
+    setMsg('formMsg', many ? `Προστέθηκαν ${r.added}.${r.skipped.length ? ` Υπήρχαν ήδη: ${r.skipped.join(', ')}.` : ''}` : 'Αποθηκεύτηκε.', 'ok');
+    setTimeout(() => setMsg('formMsg', ''), many ? 6000 : 2500);
     refresh();
   });
 

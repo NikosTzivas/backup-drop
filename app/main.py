@@ -250,7 +250,7 @@ class Api:
         kind = getattr(getattr(webview, "FileDialog", None), "FOLDER" if folder else "OPEN", None)
         if kind is None:  # older pywebview
             kind = webview.FOLDER_DIALOG if folder else webview.OPEN_DIALOG
-        result = self._window.create_file_dialog(kind, allow_multiple=not folder)
+        result = self._window.create_file_dialog(kind, allow_multiple=True)
         return list(result) if result else []
 
     @safe
@@ -351,6 +351,29 @@ class Api:
         job = self._store.add_job(values)
         log.info("job added: %s (%s)", job["name"], job["path"])
         return {"ok": True, "id": job["id"]}
+
+    @safe
+    def job_add_many(self, paths, values):
+        """One automatic backup per chosen file or folder, all with the same options. Each is named after its item."""
+        jobs = self._store.jobs()
+        known = {job["path"] for job in jobs}
+        names = {job["name"].casefold() for job in jobs}
+        added, skipped = 0, []
+        for text in list(paths or []):
+            path = Path(os.path.expanduser(str(text)))
+            base = (path.name or "backup")[:50]
+            if str(path) in known:
+                skipped.append(base)
+                continue
+            name, number = base, 2
+            while name.casefold() in names:
+                name, number = f"{base} ({number})", number + 1
+            job = self._store.add_job({**(values or {}), "name": name, "path": str(path)})
+            log.info("job added: %s (%s)", job["name"], job["path"])
+            known.add(job["path"])
+            names.add(name.casefold())
+            added += 1
+        return {"ok": True, "added": added, "skipped": skipped}
 
     @safe
     def job_update(self, job_id, values):
