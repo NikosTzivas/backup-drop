@@ -5,6 +5,9 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Android join app
+- A small Android app (`android/`) that joins downloaded parts, with the same checks as the Join tab.
+
 ### Upload speed limit
 - Settings can cap the upload speed, so a backup leaves room for everyone else, with an option for no limit at night.
 

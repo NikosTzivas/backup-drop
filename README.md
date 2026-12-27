@@ -40,6 +40,13 @@ It is not a replacement for a proper backup system, see [Limitations](#limitatio
   parts (`name.zip.001`, `name.zip.002`, ...). The last part carries a `sha256` of the whole file.
 - **Parallel uploads and time left.** Parts upload three at a time (1 to 4 in Settings), and the window and the
   Telegram card show the speed and an estimate of the time left.
+- **Speed limit.** Cap the upload so a backup does not take the whole line, optionally with no limit at night
+  (01:00 to 08:00). With a limit on, parts go one at a time.
+- **Pick many at once.** Choose several files or folders in one go. In the automatic backups form each becomes its
+  own backup, with the same options.
+- **Status without the window.** The menu bar icon shows the percent and the time left, and its menu shows what is
+  uploading and how many are waiting (on Windows the tooltip and menu carry it).
+- **Disk space.** Settings shows what the app occupies, live, and cleans temporary files by itself after the uploads.
 - **Scheduled backups.** Add a file or folder, choose an interval (or none), and it runs by itself.
   With *only if changed* on, nothing is sent when nothing changed. The app keeps a record of what it already sent
   (a small database per source), so it also knows not to resend unchanged files after a failed attempt or an edit of the job.
@@ -54,6 +61,7 @@ It is not a replacement for a proper backup system, see [Limitations](#limitatio
   Only the chat you configured is listened to.
 - **Join tab** (*Ένωση*). Put the downloaded parts back together. The app checks that no part is missing,
   shows progress, and can compare the result with the `sha256` from the caption.
+- **Android companion.** A small app that does only the joining, for a tablet or phone, see [android/](android/README.md).
 - **Runs in the background.** Optional start at login, with a menu bar (macOS) or tray (Windows, Linux) icon.
 - **Local first.** The bot token is stored in a file only you can read and is never sent to the UI layer.
   There is no account, no telemetry and no server component.
@@ -191,7 +199,7 @@ Messages that were sent while the app was closed are ignored, so an old `/backup
 
 **Restoring.** Download the file from Telegram. If it came in parts, open the **Ένωση** tab, load the
 parts (or the folder that holds them), paste the `sha256` from the last part's caption if you want a check, and save.
-The same thing from a shell: `cat name.zip.0* > name.zip`.
+The same thing from a shell: `cat name.zip.0* > name.zip`. On Android use the [join app](android/README.md).
 
 ## Where things are stored
 
@@ -257,7 +265,12 @@ Layout:
 ```
 app/
   main.py             window, JS bridge, local UI server
-  engine.py           job queue, captions, history, scheduler
+  engine.py           job queue, history, scheduler
+  uploader.py         parallel part uploads, speed and time left
+  throttle.py         upload speed limit
+  report.py           the Telegram backup card
+  ledger.py           what was already backed up, per source
+  storage.py          disk usage and cleanup
   packer.py           zip, split, join, change detection
   telegram_client.py  Bot API client
   commands.py         /backup, /list, /status
@@ -265,6 +278,7 @@ app/
   autostart.py        start at login (LaunchAgent / XDG autostart)
   tray.py             menu bar and tray icon
   ui/                 index.html, app.js, style.css, assets
+android/              the join app for Android
 scripts/              build-mac.sh, install-linux.sh, install-windows.ps1, run.sh
 tests/                unit tests, fake Telegram server, UI preview
 docs/                 architecture, setup guide, images

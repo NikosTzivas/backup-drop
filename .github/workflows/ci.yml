@@ -34,3 +34,12 @@ jobs:
           if ($errors) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
       - name: Tests
         run: python -m unittest discover -s tests
+
+  android-join:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Join logic tests
+        run: |
+          javac -encoding utf-8 -d /tmp/join android/src/gr/tzivas/backupdrop/join/Parts.java android/test/PartsTest.java
+          java -cp /tmp/join gr.tzivas.backupdrop.join.PartsTest
