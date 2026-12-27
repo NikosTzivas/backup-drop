@@ -5,6 +5,9 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Upload speed limit
+- Settings can cap the upload speed, so a backup leaves room for everyone else, with an option for no limit at night.
+
 ### Choosing several items
 - Folders can be picked many at a time, like files.
 - In the automatic backups form, several chosen items become one backup each, with the same options.

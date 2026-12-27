@@ -169,7 +169,8 @@ class Api:
     @safe
     def settings(self):
         return {"telegram": self._store.public_telegram(), "app": self._app_state(), "version": VERSION,
-                "upload_workers": self._store.upload_workers()}
+                "upload_workers": self._store.upload_workers(),
+                "upload_limit_kbs": self._store.upload_limit()[0], "night_unlimited": self._store.upload_limit()[1]}
 
     def _app_state(self) -> dict:
         tray_obj = getattr(self, "_tray", None)
@@ -202,6 +203,11 @@ class Api:
     @safe
     def upload_workers_save(self, number):
         self._store.set_upload_workers(number)
+        return {"ok": True}
+
+    @safe
+    def upload_limit_save(self, kbs, night_unlimited):
+        self._store.set_upload_limit(kbs, night_unlimited)
         return {"ok": True}
 
     @safe

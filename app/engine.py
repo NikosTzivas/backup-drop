@@ -22,6 +22,7 @@ import ledger
 import packer
 import report
 import storage
+import throttle
 import uploader
 from config import Store
 from telegram_client import Telegram, TelegramError
@@ -99,10 +100,19 @@ class Engine:
         self._last_finished: Optional[dict] = None
         self._history: list[dict] = self._load_history()
         self._files = threading.Lock()
+        self.limiter = throttle.Limiter(self.upload_rate)
         self.log_dir = Path(log_dir) if log_dir else self.state_dir / "logs"
         self._stop = threading.Event()
         self._worker: Optional[threading.Thread] = None
         self.on_finish: Optional[Callable[[Task, dict], None]] = None
+
+    # ---------- speed ----------
+    def upload_rate(self) -> int:
+        """Bytes per second allowed right now, 0 = no limit."""
+        kbs, night_unlimited = self.store.upload_limit()
+        if night_unlimited and time.localtime(self._clock()).tm_hour in throttle.NIGHT:
+            return 0
+        return kbs * 1024
 
     # ---------- disk ----------
     def cleanup(self, everything: bool = False) -> bool:
@@ -326,6 +336,7 @@ class Engine:
                    scans: Optional[list] = None, delta: bool = False, incremental: bool = False) -> dict:
         skip_junk = bool(self.store.settings().get("skip_junk", True))
         tg = self._factory()
+        tg.limiter = self.limiter
         missing = [p for p in paths if not p.exists()]
         # What do we send? Folders are zipped; plain files go as they are; "one zip for all" zips everything together.
         together = task.zip_together and len(paths) > 1
@@ -386,7 +397,7 @@ class Engine:
             size = file.stat().st_size
             digest = packer.sha256_file(file) if size else ""
             parts = packer.plan_parts(file, self.part_size)  # byte ranges of the file itself: no second copy on disk
-            workers = min(self.store.upload_workers(), len(parts))
+            workers = 1 if self.upload_rate() else min(self.store.upload_workers(), len(parts))  # a limit is not worth splitting
             if len(parts) > 1:
                 run.step("Μέρη", f"{display}: {len(parts)} μέρη (όριο Telegram 50 MB), {workers} μαζί", "ok")
             strip_root = len(group) == 1 and group[0].is_dir()

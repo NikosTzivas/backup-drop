@@ -15,6 +15,8 @@ from typing import Callable, Optional
 
 import requests
 
+import throttle
+
 from config import DEFAULT_API_BASE
 
 Progress = Optional[Callable[[int, int], None]]  # (bytes sent, total bytes)
@@ -34,7 +36,8 @@ class MultipartStream:
     PROGRESS_EVERY = 0.25  # seconds: the window reads progress once a second, 3000 callbacks per part were wasted work
 
     def __init__(self, fields: dict[str, str], file_field: str, path: Path, filename: str, progress: Progress = None,
-                 offset: int = 0, length: Optional[int] = None):
+                 offset: int = 0, length: Optional[int] = None, limiter=None):
+        self.limiter = limiter
         self.boundary = uuid.uuid4().hex
         self.path = Path(path)
         size = self.path.stat().st_size
@@ -69,6 +72,9 @@ class MultipartStream:
     def read(self, size: int = -1) -> bytes:
         if size is None or size < 0:
             size = self._len - self._pos
+        limited = self.limiter is not None and self.limiter.rate() > 0
+        if limited:
+            size = min(size, throttle.CHUNK)  # giving back less than asked is fine, the caller reads again
         chunks = []
         while size > 0 and self._pos < self._len:
             if self._pos < len(self._head):
@@ -83,12 +89,15 @@ class MultipartStream:
             chunks.append(chunk)
             self._pos += len(chunk)
             size -= len(chunk)
+        data = b"".join(chunks)
+        if limited:
+            self.limiter.wait(len(data))
         if self.progress:
             now = time.monotonic()
             if now - self._last_report >= self.PROGRESS_EVERY or self._pos >= self._len:
                 self._last_report = now
                 self.progress(min(max(self._pos - len(self._head), 0), self.total_file), self.total_file)
-        return b"".join(chunks)
+        return data
 
     def close(self) -> None:
         self._file.close()
@@ -104,6 +113,7 @@ class Telegram:
         self._timeout = timeout
         self._local = threading.local()  # a requests.Session is not meant to be shared between threads
         self._sessions: list = []
+        self.limiter = None  # throttle.Limiter for file uploads; messages are tiny and never held back
         self.throttled = 0  # how many times Telegram answered «too many requests»
 
     # ---------- helpers ----------
@@ -221,7 +231,7 @@ class Telegram:
             fields["reply_to_message_id"] = str(reply_to)
             fields["allow_sending_without_reply"] = "true"
         for attempt in range(attempts):
-            stream = MultipartStream(fields, "document", path, filename or path.name, progress, offset, length)
+            stream = MultipartStream(fields, "document", path, filename or path.name, progress, offset, length, self.limiter)
             try:
                 response = self._post(
                     self._url("sendDocument"), data=stream, headers={"Content-Type": stream.content_type}, timeout=self._timeout)

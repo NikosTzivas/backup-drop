@@ -15,6 +15,7 @@ import ledger  # noqa: E402
 import packer  # noqa: E402
 import report  # noqa: E402
 import storage  # noqa: E402
+import throttle  # noqa: E402
 import uploader  # noqa: E402
 from commands import Commander, CommandListener  # noqa: E402
 from config import ConfigError, Store  # noqa: E402
@@ -800,6 +801,43 @@ class StorageTests(Base):
         with self.engine._files:
             self.assertFalse(self.engine.cleanup(everything=True))
         self.assertTrue((self.state / "tmp").exists())
+
+
+class SpeedLimitTests(Base):
+    def test_limiter_spaces_the_pieces_at_the_chosen_rate(self):
+        now, slept = [100.0], []
+
+        def sleep(seconds):
+            slept.append(seconds)
+            now[0] += seconds
+        limiter = throttle.Limiter(lambda: 1000, clock=lambda: now[0], sleep=sleep)
+        for _ in range(4):
+            limiter.wait(500)
+        self.assertAlmostEqual(now[0] - 100.0, 1.5)  # the first goes at once, then one every half second
+        throttle.Limiter(lambda: 0, sleep=sleep).wait(10**9)
+        self.assertEqual(len(slept), 3)
+
+    def test_a_limited_upload_arrives_intact_and_takes_its_time(self):
+        f = self.root / "slow.bin"
+        f.write_bytes(os.urandom(60_000))
+        self.store.set_upload_limit(100, False)
+        from engine import Task
+        started = time.monotonic()
+        r = self.engine.run_task(Task("paths", "drop", "slow", paths=[str(f)]))
+        self.assertTrue(r["ok"], r)
+        self.assertGreater(time.monotonic() - started, 0.35)  # 60 kB at 100 KB/s
+        self.assertEqual(self.fake.documents[0]["sha256"], hashlib.sha256(f.read_bytes()).hexdigest())
+
+    def test_night_has_no_limit_and_bad_values_are_refused(self):
+        night = time.mktime((2026, 1, 10, 3, 0, 0, 0, 0, -1))
+        noon = time.mktime((2026, 1, 10, 12, 0, 0, 0, 0, -1))
+        self.store.set_upload_limit(150, True)
+        self.engine._clock = lambda: night
+        self.assertEqual(self.engine.upload_rate(), 0)
+        self.engine._clock = lambda: noon
+        self.assertEqual(self.engine.upload_rate(), 150 * 1024)
+        with self.assertRaises(ConfigError):
+            self.store.set_upload_limit(5, False)
 
 
 class JoinPartsTests(Base):

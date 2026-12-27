@@ -725,6 +725,7 @@
     $('sChat').value = r.telegram.chat_id || '';
     $('sCommands').checked = Boolean(r.telegram.commands_enabled);
     if (r.upload_workers) $('sWorkers').value = String(r.upload_workers);
+    $('sLimit').value = String(r.upload_limit_kbs || 0); $('sNight').checked = Boolean(r.night_unlimited);
     if (r.app) {
       $('aLogin').checked = Boolean(r.app.launch_at_login); $('aKeep').checked = Boolean(r.app.keep_running);
       window.__bdLinux = r.app.platform !== 'mac';
@@ -768,6 +769,13 @@
     setTimeout(() => setMsg('diskMsg', ''), 5000);
     refreshDisk();
   });
+  async function saveLimit() {
+    const r = await call('upload_limit_save', Number($('sLimit').value), $('sNight').checked);
+    setMsg('workersMsg', r.ok ? 'Αποθηκεύτηκε. Το όριο ισχύει αμέσως.' : r.error, r.ok ? 'ok' : 'bad');
+    setTimeout(() => setMsg('workersMsg', ''), 3000);
+  }
+  $('sLimit').addEventListener('change', saveLimit);
+  $('sNight').addEventListener('change', saveLimit);
   $('aLogin').addEventListener('change', () => saveApp('login'));
   $('aKeep').addEventListener('change', () => saveApp('keep'));
   $('sSave').addEventListener('click', async () => {

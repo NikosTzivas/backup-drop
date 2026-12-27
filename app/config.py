@@ -45,7 +45,8 @@ def default_log_dir() -> Path:
 
 DEFAULTS: dict[str, Any] = {
     "telegram": {"token": "", "chat_id": "", "commands_enabled": True},
-    "settings": {"skip_junk": True, "api_base": DEFAULT_API_BASE, "keep_running": False, "upload_workers": 3},
+    "settings": {"skip_junk": True, "api_base": DEFAULT_API_BASE, "keep_running": False, "upload_workers": 3,
+                 "upload_limit_kbs": 0, "night_unlimited": False},
     "jobs": [],
 }
 
@@ -137,6 +138,28 @@ class Store:
             raise ConfigError("Ο αριθμός των παράλληλων uploads πρέπει να είναι από 1 έως 4.")
         with self._lock:
             self._data["settings"]["upload_workers"] = number
+            self._save()
+
+    def upload_limit(self) -> tuple:
+        """(KB per second, 0 = no limit; whether the limit is off at night)."""
+        with self._lock:
+            settings = self._data["settings"]
+            try:
+                kbs = max(0, int(settings.get("upload_limit_kbs", 0)))
+            except (TypeError, ValueError):
+                kbs = 0
+            return kbs, bool(settings.get("night_unlimited", False))
+
+    def set_upload_limit(self, kbs, night_unlimited) -> None:
+        try:
+            number = int(kbs)
+        except (TypeError, ValueError):
+            raise ConfigError("Το όριο πρέπει να είναι αριθμός σε KB/s.")
+        if number != 0 and not 20 <= number <= 100000:
+            raise ConfigError("Το όριο πρέπει να είναι 0 (χωρίς όριο) ή από 20 KB/s και πάνω.")
+        with self._lock:
+            self._data["settings"]["upload_limit_kbs"] = number
+            self._data["settings"]["night_unlimited"] = bool(night_unlimited)
             self._save()
 
     def public_telegram(self) -> dict:

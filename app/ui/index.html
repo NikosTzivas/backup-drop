@@ -165,6 +165,18 @@ try{document.documentElement.dataset.glass=localStorage.getItem("bdrop-glass")==
 
         <section class="card">
           <div class="card-h"><div><h2>Ταχύτητα</h2><p class="hint">Πόσα κομμάτια ενός μεγάλου αρχείου ανεβαίνουν μαζί</p></div></div>
+          <div class="field"><label for="sLimit">Όριο ταχύτητας upload</label>
+            <select id="sLimit" class="input">
+              <option value="0">Χωρίς όριο</option>
+              <option value="50">50 KB/s</option>
+              <option value="100">100 KB/s</option>
+              <option value="150">150 KB/s</option>
+              <option value="200">200 KB/s</option>
+              <option value="500">500 KB/s</option>
+              <option value="1024">1 MB/s</option>
+            </select></div>
+          <label class="check"><input type="checkbox" id="sNight"> Χωρίς όριο τη νύχτα (01:00 έως 08:00)</label>
+          <p class="note">Αν κολλάει το internet όσο τρέχει backup, βάλε όριο περίπου στο 60% του upload της γραμμής σου. Με όριο τα κομμάτια ανεβαίνουν ένα-ένα.</p>
           <div class="field"><label for="sWorkers">Παράλληλα uploads</label>
             <select id="sWorkers" class="input"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></div>
           <p class="note">Βοηθά όταν μία σύνδεση δεν γεμίζει τη γραμμή σου. Αν το upload του internet σου είναι ήδη γεμάτο, δεν θα κερδίσεις χρόνο.</p>
